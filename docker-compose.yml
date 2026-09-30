@@ -1,0 +1,104 @@
+version: '3.8'
+
+services:
+  # 1. PostgreSQL Database
+  postgres:
+    image: postgres:16-alpine
+    container_name: truyen24h_postgres
+    restart: always
+    environment:
+      POSTGRES_DB: truyen24h
+      POSTGRES_USER: truyen24h_user
+      POSTGRES_PASSWORD: truyen24h_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - truyen24h_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U truyen24h_user -d truyen24h"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # 2. MinIO S3-compatible Object Storage for comic image pages
+  minio:
+    image: minio/minio:latest
+    container_name: truyen24h_minio
+    restart: always
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    networks:
+      - truyen24h_net
+
+  # 2b. MinIO bucket initialization helper
+  createbuckets:
+    image: minio/minio
+    container_name: truyen24h_createbuckets
+    depends_on:
+      - minio
+    networks:
+      - truyen24h_net
+    entrypoint: >
+      /bin/sh -c "
+      until (/usr/bin/mc alias set myminio http://minio:9000 minioadmin minioadmin); do
+        echo 'Waiting for MinIO storage...' && sleep 2;
+      done;
+      /usr/bin/mc mb myminio/truyen24h || true;
+      /usr/bin/mc anonymous set download myminio/truyen24h || true;
+      echo 'MinIO Bucket truyen24h created successfully!';
+      exit 0;
+      "
+
+  # 3. Java Spring Boot 3 Backend API
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: truyen24h_backend
+    restart: always
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      MINIO_ENDPOINT: http://minio:9000
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      createbuckets:
+        condition: service_completed_successfully
+    networks:
+      - truyen24h_net
+
+  # 4. Next.js 14 Frontend Web Application
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: truyen24h_frontend
+    restart: always
+    environment:
+      BACKEND_URL: http://backend:8080
+      BACKEND_INTERNAL_URL: http://backend:8080
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    networks:
+      - truyen24h_net
+
+networks:
+  truyen24h_net:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  minio_data:

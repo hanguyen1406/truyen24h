@@ -1,0 +1,75 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: truyen24h-backend
+  profiles:
+    active: local
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 100MB
+
+# Application specific properties
+app:
+  jwt:
+    secret: "truyen24h-jwt-super-secret-key-graduation-project-2026-very-secure-key"
+    expiration-ms: 86400000 # 24 hours
+  security:
+    secret-salt: "truyen24h_vm_matrix_security_salt_2026"
+    replay-window-ms: 60000 # 60 seconds
+  storage:
+    local-dir: "./data/storage"
+
+---
+# Local profile (Default)
+spring:
+  config:
+    activate:
+      on-profile: local
+  datasource:
+    url: jdbc:h2:mem:truyen24hdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE;MODE=PostgreSQL
+    driverClassName: org.h2.Driver
+    username: sa
+    password: 
+  jpa:
+    database-platform: org.hibernate.dialect.H2Dialect
+    hibernate:
+      ddl-auto: create-drop
+    show-sql: false
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+
+minio:
+  endpoint: http://localhost:9000
+  accessKey: minioadmin
+  secretKey: minioadmin
+  bucketName: truyen24h
+  enabled: true
+
+---
+# Docker profile (For docker-compose)
+spring:
+  config:
+    activate:
+      on-profile: docker
+  datasource:
+    url: jdbc:postgresql://postgres:5432/truyen24h
+    driverClassName: org.postgresql.Driver
+    username: truyen24h_user
+    password: truyen24h_password
+  jpa:
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+
+minio:
+  endpoint: http://minio:9000
+  accessKey: minioadmin
+  secretKey: minioadmin
+  bucketName: truyen24h
+  enabled: true
