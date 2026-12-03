@@ -1,4 +1,5 @@
 import { MangadexApi } from "@/api";
+import { Constants } from "@/constants";
 import { LocalizedString } from "@/types/mangadex";
 import { Chapter, ExtendManga, Relationship } from "@/types/mangadex";
 import axios from "axios";
@@ -71,60 +72,66 @@ export class MangaDexUtils {
   }
 
   normalizeParams(
-    params: ReadonlyURLSearchParams,
+    params: Pick<URLSearchParams, "get" | "getAll">,
   ): MangadexApi.Manga.GetSearchMangaRequestOptions {
     const result: MangadexApi.Manga.GetSearchMangaRequestOptions = {};
-    const limit = params.get("limit");
-    result.limit = limit ? parseInt(limit) : 24;
+    const getValues = (name: string) =>
+      [...params.getAll(name), ...params.getAll(`${name}[]`)]
+        .flatMap((value) => value.split(","))
+        .map((value) => value.trim())
+        .filter(Boolean);
+    const getInteger = (name: string) => {
+      const value = Number(params.get(name));
+      return Number.isSafeInteger(value) ? value : undefined;
+    };
+    const resolveLegacyTag = (value: string) =>
+      Constants.Nettrom.tags.find((tag) => tag.id === value)?.attributes.name.en || value;
 
-    const offset = params.get("offset");
-    result.offset = offset ? parseInt(offset) : 0;
+    const limit = getInteger("limit");
+    result.limit = limit && limit >= 1 && limit <= 100 ? limit : 24;
+    const offset = getInteger("offset");
+    result.offset = offset !== undefined && offset >= 0 ? offset : 0;
 
-    if (params.getAll("authors").length > 0) {
-      result.authors = params.getAll("authors");
+    if (getValues("authors").length > 0) result.authors = getValues("authors");
+    if (getValues("artists").length > 0) result.artists = getValues("artists");
+    const categories = getValues("category");
+    const legacyIncludedTags = getValues("includedTags").map(resolveLegacyTag);
+    const includedCategories = [...new Set([...categories, ...legacyIncludedTags])];
+    if (includedCategories.length > 0) result.category = includedCategories;
+    if (getValues("excludedTags").length > 0) {
+      result.excludedTags = getValues("excludedTags").map(resolveLegacyTag);
     }
-    if (params.getAll("artists").length > 0) {
-      result.artists = params.getAll("artists");
+    if (getValues("originalLanguage").length > 0) {
+      result.originalLanguage = getValues("originalLanguage");
     }
-    if (params.getAll("includedTags").length > 0) {
-      result.includedTags = params.getAll("includedTags");
-    }
-    if (params.getAll("excludedTags").length > 0) {
-      result.excludedTags = params.getAll("excludedTags");
-    }
-    if (params.getAll("excludedTags").length > 0) {
-      result.excludedTags = params.getAll("excludedTags");
-    }
-    if (params.getAll("originalLanguage").length > 0) {
-      result.originalLanguage = params.getAll("originalLanguage");
-    }
-    if (params.getAll("publicationDemographic").length > 0) {
-      result.publicationDemographic = params.getAll(
+    if (getValues("publicationDemographic").length > 0) {
+      result.publicationDemographic = getValues(
         "publicationDemographic",
       ) as MangadexApi.Static.MangaPublicationDemographic[];
     } else {
       result.publicationDemographic = [];
     }
-    if (params.getAll("contentRating").length > 0) {
-      result.contentRating = params.getAll(
+    if (getValues("contentRating").length > 0) {
+      result.contentRating = getValues(
         "contentRating",
       ) as MangadexApi.Static.MangaContentRating[];
     } else {
       result.contentRating = [];
     }
-    if (params.getAll("status").length > 0) {
-      result.status = params.getAll(
+    if (getValues("status").length > 0) {
+      result.status = getValues(
         "status",
       ) as MangadexApi.Static.MangaPublicationStatus[];
     } else {
       result.status = [];
     }
-    if (params.get("title")) {
-      result.title = params.get("title")!;
-    }
-    const availableTranslatedLanguage = params.getAll(
-      "availableTranslatedLanguage",
-    );
+    const genre = params.get("genre")?.trim();
+    if (genre) result.genre = genre;
+    const year = getInteger("year");
+    if (year !== undefined && year >= 1 && year <= 9999) result.year = year;
+    if (params.get("title")?.trim()) result.title = params.get("title")!.trim();
+
+    const availableTranslatedLanguage = getValues("availableTranslatedLanguage");
     result.availableTranslatedLanguage =
       availableTranslatedLanguage.length > 0
         ? availableTranslatedLanguage
@@ -137,37 +144,22 @@ export class MangaDexUtils {
     if (excludedTagsMode) {
       result.excludedTagsMode = excludedTagsMode === "AND" ? "AND" : "OR";
     }
-    // order
+
     result.order = {};
-    if (params.get("order[latestUploadedChapter]")) {
-      result.order.latestUploadedChapter = params.get(
-        "order[latestUploadedChapter]",
-      ) as MangadexApi.Static.Order;
-    }
-    if (params.get("order[title]")) {
-      result.order.title = params.get(
-        "order[title]",
-      ) as MangadexApi.Static.Order;
-    }
-    if (params.get("order[createdAt]")) {
-      result.order.createdAt = params.get(
-        "order[createdAt]",
-      ) as MangadexApi.Static.Order;
-    }
-    if (params.get("order[followedCount]")) {
-      result.order.followedCount = params.get(
-        "order[followedCount]",
-      ) as MangadexApi.Static.Order;
-    }
-    if (params.get("order[relevance]")) {
-      result.order.relevance = params.get(
-        "order[relevance]",
-      ) as MangadexApi.Static.Order;
-    }
-    if (params.get("order[rating]")) {
-      result.order.rating = params.get(
-        "order[rating]",
-      ) as MangadexApi.Static.Order;
+    const orderFields = [
+      "latestUploadedChapter",
+      "title",
+      "year",
+      "createdAt",
+      "followedCount",
+      "relevance",
+      "rating",
+    ] as const;
+    for (const field of orderFields) {
+      const value = params.get(`order[${field}]`);
+      if (value === "asc" || value === "desc") {
+        result.order[field] = value as MangadexApi.Static.Order;
+      }
     }
 
     return result;
@@ -175,8 +167,14 @@ export class MangaDexUtils {
 
   getCoverArt(manga: ExtendManga | undefined, size: 256 | 512 = 256) {
     if (!manga) return defaultImage;
-    if (manga.cover_art?.attributes) {
-      const originalUrl = `https://mangadex.org/covers/${manga.id}/${manga.cover_art.attributes.fileName}.${size}.jpg`;
+    const fileName = manga.cover_art?.attributes?.fileName;
+    if (typeof fileName === "string" && fileName.trim()) {
+      const coverPath = fileName.trim();
+      if (/^https?:\/\//i.test(coverPath)) return coverPath;
+      if (/^\/?api\/images\//i.test(coverPath)) {
+        return coverPath.startsWith("/") ? coverPath : `/${coverPath}`;
+      }
+      const originalUrl = `https://mangadex.org/covers/${manga.id}/${coverPath}.${size}.jpg`;
       // use proxy because mangadex is blocked in some countries
       return `https://services.f-ck.me/v1/image/${btoa(originalUrl).replace(/\+/g, "-").replace(/\//g, "_")}`;
     }

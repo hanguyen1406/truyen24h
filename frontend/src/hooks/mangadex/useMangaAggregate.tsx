@@ -1,4 +1,4 @@
-import useSWR from "swr/immutable";
+import useSWR from "swr";
 import { MangadexApi } from "@/api";
 import { ChapterItem } from "@/types/mangadex";
 

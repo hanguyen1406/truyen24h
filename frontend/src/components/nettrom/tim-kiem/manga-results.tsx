@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useRouter } from "nextjs-toploader/app";
 import Link from "next/link";
 
@@ -23,12 +23,12 @@ const LIMIT = 12;
 export default function MangaResults() {
   const router = useRouter();
   const params = useSearchParams();
-  const options = Utils.Mangadex.normalizeParams(params);
-  const { mangaList, data, isLoading } = useSearchManga(options);
+  const options = useMemo(() => Utils.Mangadex.normalizeParams(params), [params]);
+  const { mangaList, data, isLoading, error } = useSearchManga(options);
   const { updateMangaStatistics, mangaStatistics, addMangas } = useMangadex();
-  const offset = params.get("offset") ? parseInt(params.get("offset")!) : 0;
+  const offset = options.offset || 0;
   const total = data ? data.total : 0;
-  const limit = params.get("limit") ? parseInt(params.get("limit")!) : LIMIT;
+  const limit = options.limit || LIMIT;
   const page = Math.floor(offset / limit);
   const goToPage = (toPage: number) => {
     options.offset = toPage * limit;
@@ -149,11 +149,21 @@ export default function MangaResults() {
         {isLoading && <ListResultSkeleton />}
       </div>
 
+      {error && (
+        <div role="alert" className="my-4 rounded-lg border border-red-500/40 bg-red-500/10 p-4 text-red-300">
+          Không thể tải danh sách truyện: {error.message || "đã xảy ra lỗi"}
+        </div>
+      )}
+
+      {!error && !isLoading && mangaList.length === 0 && (
+        <p className="my-4 text-center text-muted-foreground">Không tìm thấy truyện phù hợp.</p>
+      )}
+
       <Pagination
         onPageChange={(event) => {
           goToPage(event.selected);
         }}
-        pageCount={Math.floor(total / limit)}
+        pageCount={Math.ceil(total / limit)}
         forcePage={page}
       />
     </div>

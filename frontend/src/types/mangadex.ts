@@ -143,6 +143,8 @@ export type Manga = {
   type: "manga";
   attributes: MangaAttributes;
   relationships: Relationship[];
+  /** Published chapters included by the local detail adapter. */
+  chapters?: Chapter[];
 };
 
 export type ErrorResponse = {

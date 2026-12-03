@@ -15,18 +15,27 @@ export default function FirstChapterButton({ mangaId }: { mangaId: string }) {
   const readFirstChapter = useCallback(async () => {
     setLoading(true);
     try {
-      const { data } = await MangadexApi.Manga.getMangaIdAggregate(mangaId, {
-        translatedLanguage: ["vi"],
-      });
-      const firstChapterId = Object.values(
-        Object.values(data.volumes)[0].chapters,
-      )[0].id;
-      setLoading(false);
-      router.push(Constants.Routes.nettrom.chapter(firstChapterId));
+      const { data } = await MangadexApi.Manga.getMangaId(mangaId);
+      const firstChapter = [...(data.data.chapters || [])].sort((a, b) => {
+        const aNumber = Number(a.attributes.chapter);
+        const bNumber = Number(b.attributes.chapter);
+        if (Number.isFinite(aNumber) && Number.isFinite(bNumber)) {
+          return aNumber - bNumber;
+        }
+        return a.id.localeCompare(b.id);
+      })[0];
+
+      if (!firstChapter) {
+        toast("Truyện này chưa có chương đã xuất bản", { type: "info" });
+        return;
+      }
+      router.push(Constants.Routes.nettrom.chapter(firstChapter.id));
     } catch {
-      toast("Manga này không có chương đầu", { type: "error" });
+      toast("Không thể tải danh sách chương", { type: "error" });
+    } finally {
+      setLoading(false);
     }
-  }, [mangaId]);
+  }, [mangaId, router]);
   return (
     <Button
       onClick={readFirstChapter}

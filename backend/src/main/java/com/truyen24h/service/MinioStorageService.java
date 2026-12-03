@@ -1,18 +1,20 @@
 package com.truyen24h.service;
 
 import io.minio.*;
-import io.minio.errors.MinioException;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.io.*;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
+import java.util.concurrent.TimeUnit;
 
 @Service
 @Slf4j
@@ -27,87 +29,200 @@ public class MinioStorageService {
     @Value("${app.storage.local-dir:./data/storage}")
     private String localDir;
 
-    private boolean minioConnected = false;
+    @Value("${app.storage.public-minio-url:}")
+    private String publicMinioUrl;
+
+    @Value("${minio.enabled:true}")
+    private boolean minioEnabled;
+
+    private volatile boolean minioConnected = false;
 
     @PostConstruct
     public void init() {
-        // Ensure local fallback folder exists
+        // Prepare the local-only storage directory when MinIO is disabled.
         try {
             Files.createDirectories(Paths.get(localDir));
         } catch (IOException e) {
             log.warn("Could not create local storage dir: {}", e.getMessage());
         }
 
-        // Test MinIO connection and create bucket
-        if (minioClient != null) {
-            try {
-                boolean found = minioClient.bucketExists(BucketExistsArgs.builder().bucket(bucketName).build());
-                if (!found) {
-                    minioClient.makeBucket(MakeBucketArgs.builder().bucket(bucketName).build());
-                    log.info("Created MinIO bucket: {}", bucketName);
-                }
-                minioConnected = true;
-                log.info("MinIO connection established successfully for bucket '{}'", bucketName);
-            } catch (Exception e) {
-                log.warn("MinIO service not reachable at startup ({}), using local disk storage fallback at '{}'", e.getMessage(), localDir);
-                minioConnected = false;
+        if (minioEnabled && minioClient != null) {
+            ensureRemoteStorage();
+        }
+    }
+
+    private synchronized boolean ensureRemoteStorage() {
+        if (!minioEnabled || minioClient == null) {
+            minioConnected = false;
+            return false;
+        }
+        if (minioConnected) return true;
+        try {
+            boolean found = minioClient.bucketExists(BucketExistsArgs.builder().bucket(bucketName).build());
+            if (!found) {
+                minioClient.makeBucket(MakeBucketArgs.builder().bucket(bucketName).build());
+                log.info("Created MinIO bucket: {}", bucketName);
             }
+            minioConnected = true;
+            log.info("MinIO connection established successfully for private bucket '{}'", bucketName);
+            return true;
+        } catch (Exception e) {
+            minioConnected = false;
+            log.warn("MinIO unavailable ({}); remote storage operations will fail until it recovers", e.getMessage());
+            return false;
         }
     }
 
     /**
-     * Uploads bytes to MinIO with disk fallback.
+     * Stores bytes in MinIO when enabled. Local storage is only used by the
+     * explicit local profile; silently falling back in Docker would violate
+     * the private object storage contract and hide a broken deployment.
      */
     public String uploadFile(String objectName, byte[] data, String contentType) throws IOException {
-        // Always store a local copy as cache/fallback
-        Path localPath = Paths.get(localDir, objectName);
-        Files.createDirectories(localPath.getParent());
-        Files.write(localPath, data);
-
-        if (minioConnected && minioClient != null) {
-            try {
-                ByteArrayInputStream bais = new ByteArrayInputStream(data);
+        if (minioEnabled) {
+            if (!ensureRemoteStorage()) {
+                throw new IOException("MinIO chưa sẵn sàng; không lưu nội dung sang local disk");
+            }
+            try (ByteArrayInputStream input = new ByteArrayInputStream(data)) {
                 minioClient.putObject(
                         PutObjectArgs.builder()
                                 .bucket(bucketName)
                                 .object(objectName)
-                                .stream(bais, data.length, -1)
+                                .stream(input, data.length, -1)
                                 .contentType(contentType)
-                                .build()
-                );
+                                .build());
                 log.debug("Uploaded {} to MinIO", objectName);
             } catch (Exception e) {
-                log.warn("MinIO upload failed for {}, falling back to local file: {}", objectName, e.getMessage());
+                minioConnected = false;
+                throw new IOException("Không thể lưu đối tượng vào MinIO", e);
             }
+        } else {
+            Path localPath = resolveLocalPath(objectName);
+            Files.createDirectories(localPath.getParent());
+            Files.write(localPath, data);
         }
 
         return objectName;
     }
 
-    /**
-     * Reads file bytes from MinIO or disk fallback.
-     */
-    public byte[] getFile(String objectName) throws IOException {
-        if (minioConnected && minioClient != null) {
+    public boolean hasRemoteStorage() {
+        return ensureRemoteStorage();
+    }
+
+    public void deleteFile(String objectName) throws IOException {
+        if (minioEnabled) {
+            if (!hasRemoteStorage()) {
+                throw new IOException("MinIO chưa sẵn sàng; không thể xóa đối tượng");
+            }
             try {
-                InputStream stream = minioClient.getObject(
-                        GetObjectArgs.builder()
-                                .bucket(bucketName)
-                                .object(objectName)
-                                .build()
-                );
+                minioClient.removeObject(RemoveObjectArgs.builder().bucket(bucketName).object(objectName).build());
+            } catch (Exception e) {
+                throw new IOException("Không thể xóa đối tượng MinIO", e);
+            }
+        } else {
+            Files.deleteIfExists(resolveLocalPath(objectName));
+        }
+    }
+
+    public void deleteFileAfterCommit(String objectName) {
+        scheduleDeletion(objectName, true);
+    }
+
+    public void deleteFileAfterRollback(String objectName) {
+        scheduleDeletion(objectName, false);
+    }
+
+    private void scheduleDeletion(String objectName, boolean afterCommit) {
+        if (objectName == null || objectName.isBlank()) return;
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            if (afterCommit) {
+                try {
+                    deleteFile(objectName);
+                } catch (IOException e) {
+                    log.warn("Could not delete storage object {}", objectName, e);
+                }
+            }
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                if (afterCommit) deleteStoredObject(objectName);
+            }
+
+            @Override
+            public void afterCompletion(int status) {
+                if (!afterCommit && status == STATUS_ROLLED_BACK) deleteStoredObject(objectName);
+            }
+        });
+    }
+
+    private void deleteStoredObject(String objectName) {
+        try {
+            deleteFile(objectName);
+        } catch (IOException e) {
+            log.warn("Could not delete storage object {}", objectName, e);
+        }
+    }
+
+    public String createPresignedUrl(String objectName) throws IOException {
+        if (!hasRemoteStorage()) {
+            throw new IOException("MinIO chưa sẵn sàng");
+        }
+        try {
+            minioClient.statObject(StatObjectArgs.builder().bucket(bucketName).object(objectName).build());
+            String url = minioClient.getPresignedObjectUrl(
+                    GetPresignedObjectUrlArgs.builder()
+                            .bucket(bucketName)
+                            .object(objectName)
+                            .method(io.minio.http.Method.GET)
+                            .expiry(300, TimeUnit.SECONDS)
+                            .build());
+            if (publicMinioUrl == null || publicMinioUrl.isBlank()) {
+                return url;
+            }
+            URI source = URI.create(url);
+            URI publicBase = URI.create(publicMinioUrl);
+            return new URI(publicBase.getScheme(), publicBase.getAuthority(), source.getPath(), source.getQuery(), null).toString();
+        } catch (Exception e) {
+            throw new IOException("Không thể tạo URL MinIO ngắn hạn", e);
+        }
+    }
+
+    /** Reads from the configured storage backend without crossing environments. */
+    public byte[] getFile(String objectName) throws IOException {
+        if (minioEnabled) {
+            if (!hasRemoteStorage()) {
+                throw new IOException("MinIO chưa sẵn sàng; không đọc từ local disk fallback");
+            }
+            try (InputStream stream = minioClient.getObject(
+                    GetObjectArgs.builder()
+                            .bucket(bucketName)
+                            .object(objectName)
+                            .build())) {
                 return stream.readAllBytes();
             } catch (Exception e) {
-                log.debug("MinIO fetch failed for {}, trying local disk: {}", objectName, e.getMessage());
+                throw new IOException("Không thể đọc đối tượng từ MinIO", e);
             }
         }
 
-        // Fallback to local disk
-        Path localPath = Paths.get(localDir, objectName);
+        Path localPath = resolveLocalPath(objectName);
         if (Files.exists(localPath)) {
             return Files.readAllBytes(localPath);
         }
 
         throw new FileNotFoundException("File not found in MinIO or local storage: " + objectName);
+    }
+
+    private Path resolveLocalPath(String objectName) throws IOException {
+        if (objectName == null || objectName.isBlank() || objectName.contains("\\") || objectName.startsWith("/")) {
+            throw new IOException("Đường dẫn đối tượng không hợp lệ");
+        }
+        Path localPath = Paths.get(localDir, objectName).toAbsolutePath().normalize();
+        Path root = Paths.get(localDir).toAbsolutePath().normalize();
+        if (!localPath.startsWith(root)) {
+            throw new IOException("Đường dẫn đối tượng không hợp lệ");
+        }
+        return localPath;
     }
 }

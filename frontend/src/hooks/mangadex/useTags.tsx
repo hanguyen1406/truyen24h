@@ -1,16 +1,38 @@
-import useSWR from "swr/immutable";
-import { MangadexApi } from "@/api";
-import { Tag, TagResponse } from "@/types/mangadex";
+import useSWR from "swr";
+import { Tag } from "@/types/mangadex";
+
+type LocalCategory = {
+  id: number;
+  name: string;
+  slug: string;
+  description?: string | null;
+};
+
+const API_BASE =
+  typeof window !== "undefined"
+    ? ""
+    : process.env.BACKEND_INTERNAL_URL || "http://localhost:8080";
 
 export default function useTags() {
-  const { data, isLoading, error } = useSWR("tags", () =>
-    MangadexApi.Manga.getMangaTag(),
+  const { data, isLoading, error } = useSWR(
+    "local-categories",
+    async (): Promise<Tag[]> => {
+      const response = await fetch(`${API_BASE}/api/categories`, { cache: "no-store" });
+      if (!response.ok) throw new Error("Failed to fetch categories");
+      const categories = (await response.json()) as LocalCategory[];
+      return categories.map((category) => ({
+        id: category.slug || String(category.id),
+        type: "tag",
+        attributes: {
+          name: { vi: category.name, en: category.name },
+          description: { vi: category.description || "" },
+          group: "genre",
+          version: 1,
+        },
+        relationships: [],
+      }));
+    },
   );
 
-  let tags: Tag[] = [];
-  const successData = data && data.data && (data.data as TagResponse).data;
-  if (successData) {
-    tags = successData;
-  }
-  return { tags, isLoading, error };
+  return { tags: data || [], isLoading, error };
 }

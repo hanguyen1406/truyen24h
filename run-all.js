@@ -7,6 +7,30 @@ const rootDir = __dirname;
 const backendDir = path.join(rootDir, 'backend');
 const frontendDir = path.join(rootDir, 'frontend');
 
+const envFile = path.join(rootDir, '.env');
+if (fs.existsSync(envFile)) {
+  if (typeof process.loadEnvFile !== 'function') {
+    throw new Error('Nạp .env cần Node.js 20.12 trở lên; hãy nâng cấp Node.js hoặc cấu hình biến môi trường thủ công.');
+  }
+  process.loadEnvFile(envFile);
+}
+
+if (!process.env.JAVA_HOME) {
+  const toolsDir = path.join(rootDir, '.tools');
+  const javaExecutable = process.platform === 'win32' ? 'java.exe' : 'java';
+  if (fs.existsSync(toolsDir)) {
+    const bundledJavaHome = fs.readdirSync(toolsDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && /^jdk-21(?:[.+-]|$)/i.test(entry.name))
+      .map((entry) => path.join(toolsDir, entry.name))
+      .find((javaHome) => fs.existsSync(path.join(javaHome, 'bin', javaExecutable)));
+    if (bundledJavaHome) {
+      process.env.JAVA_HOME = bundledJavaHome;
+      process.env.PATH = `${path.join(bundledJavaHome, 'bin')}${path.delimiter}${process.env.PATH || ''}`;
+      console.log('[HỆ THỐNG] Đang sử dụng JDK 21 đi kèm dự án.');
+    }
+  }
+}
+
 console.log('\x1b[36m%s\x1b[0m', '=======================================================');
 console.log('\x1b[36m%s\x1b[0m', '   🚀 KHỞI ĐỘNG HỆ THỐNG TRUYEN24H (BACKEND + FRONTEND)');
 console.log('\x1b[36m%s\x1b[0m', '=======================================================');
@@ -27,14 +51,37 @@ if (!fs.existsSync(jarPath)) {
   mvn.on('close', (code) => {
     if (code === 0) {
       console.log('\x1b[32m%s\x1b[0m', '[HỆ THỐNG] Đóng gói Backend thành công! Bắt đầu khởi chạy...\n');
-      startServices();
+      prepareFrontend();
     } else {
       console.error('\x1b[31m%s\x1b[0m', `[HỆ THỐNG] Đóng gói Backend thất bại (Mã lỗi ${code}).`);
       process.exit(1);
     }
   });
 } else {
-  startServices();
+  prepareFrontend();
+}
+
+function prepareFrontend() {
+  const buildMarker = path.join(frontendDir, '.next', 'BUILD_ID');
+  if (isDev || fs.existsSync(buildMarker)) {
+    startServices();
+    return;
+  }
+
+  console.log('\x1b[33m%s\x1b[0m', '[HỆ THỐNG] Chưa có bản build Frontend; đang chạy npm run build...');
+  const frontendBuild = spawn('npm run build', [], {
+    cwd: frontendDir,
+    shell: true,
+    stdio: 'inherit'
+  });
+  frontendBuild.on('close', (code) => {
+    if (code === 0) {
+      startServices();
+    } else {
+      console.error('\x1b[31m%s\x1b[0m', `[HỆ THỐNG] Build Frontend thất bại (Mã lỗi ${code}).`);
+      process.exit(1);
+    }
+  });
 }
 
 function startServices() {

@@ -30,8 +30,8 @@
     return perm;
   }
 
-  // 2. Standard RFC-6234 SHA-256 implementation inside VM bytecode
-  function sha256(str) {
+  // 2. RFC-6234 SHA-256 implementation inside VM bytecode
+  function sha256Bytes(bytes) {
     var K = [
       0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
       0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -45,21 +45,6 @@
 
     var H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
 
-    var bytes = [];
-    for (var i = 0; i < str.length; i++) {
-      var code = str.charCodeAt(i);
-      if (code < 0x80) {
-        bytes.push(code);
-      } else if (code < 0x800) {
-        bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
-      } else if (code < 0xd800 || code >= 0xe000) {
-        bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
-      } else {
-        i++;
-        code = 0x10000 + (((code & 0x3ff) << 10) | (str.charCodeAt(i) & 0x3ff));
-        bytes.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 0x3f), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
-      }
-    }
     var len = bytes.length * 8;
     var words = [];
     for (var i = 0; i < bytes.length; i++) {
@@ -114,6 +99,36 @@
       }
     }
     return res;
+  }
+
+  function utf8Bytes(str) {
+    var bytes = [];
+    for (var i = 0; i < str.length; i++) {
+      var code = str.charCodeAt(i);
+      if (code < 0x80) {
+        bytes.push(code);
+      } else if (code < 0x800) {
+        bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+      } else if (code < 0xd800 || code >= 0xe000) {
+        bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+      } else if (code < 0xdc00 && i + 1 < str.length) {
+        var next = str.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next < 0xe000) {
+          i++;
+          code = 0x10000 + (((code & 0x3ff) << 10) | (next & 0x3ff));
+          bytes.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 0x3f), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+        } else {
+          bytes.push(0xef, 0xbf, 0xbd);
+        }
+      } else {
+        bytes.push(0xef, 0xbf, 0xbd);
+      }
+    }
+    return bytes;
+  }
+
+  function sha256(str) {
+    return sha256Bytes(utf8Bytes(str));
   }
 
   // 3. Browser Fingerprinting & Bot Detection
@@ -229,7 +244,7 @@
   }
 
   // 4. Request Signer for Reader APIs
-  var SECRET_SALT = 'truyen24h_vm_matrix_security_salt_2026';
+  var SECRET_SALT = __VM_SIGNATURE_SALT__;
 
   function signReaderRequest(chapterId, timestamp, nonce, fpInfo) {
     if (!fpInfo) {
@@ -334,24 +349,175 @@
     return true;
   }
 
-  // 6. Anti-debugging trap inside VM execution
+  // 6. T24C text package decryption (four rounds, reverse order)
+  function readU32(bytes, offset) {
+    return ((bytes[offset] & 0xff) * 0x1000000)
+      + ((bytes[offset + 1] & 0xff) * 0x10000)
+      + ((bytes[offset + 2] & 0xff) * 0x100)
+      + (bytes[offset + 3] & 0xff);
+  }
+
+  function readU64(bytes, offset) {
+    return readU32(bytes, offset) * 0x100000000 + readU32(bytes, offset + 4);
+  }
+
+  function mix32(value) {
+    value |= 0;
+    value ^= value >>> 16;
+    value = Math.imul(value, 0x7FEB352D);
+    value ^= value >>> 15;
+    value = Math.imul(value, 0x846CA68B);
+    value ^= value >>> 16;
+    return value | 0;
+  }
+
+  function permutationSeed(baseSeed, round, length) {
+    return mix32(baseSeed ^ Math.imul(round, 0x9E3779B9) ^ length);
+  }
+
+  function keystreamSeed(baseSeed, round, length) {
+    var advanced = (baseSeed + Math.imul(round + 1, 0x85EBCA6B)) | 0;
+    return mix32(advanced ^ length ^ 0xC2B2AE35);
+  }
+
+  function decryptTextBlock(input, seed) {
+    var state = new Uint8Array(input);
+    var baseSeed = seed | 0;
+    for (var round = 3; round >= 0; round--) {
+      var permutation = generatePermutation(state.length, createPrng(permutationSeed(baseSeed, round, state.length)));
+      var unpermuted = new Uint8Array(state.length);
+      for (var i = 0; i < state.length; i++) unpermuted[i] = state[permutation[i]];
+      var streamPrng = createPrng(keystreamSeed(baseSeed, round, state.length));
+      for (var j = 0; j < state.length; j++) state[j] = unpermuted[j] ^ Math.floor(streamPrng.next() * 256);
+    }
+    return state;
+  }
+
+  function decodeUtf8(bytes) {
+    var chunks = [];
+    var i = 0;
+    while (i < bytes.length) {
+      var first = bytes[i++];
+      var code;
+      var needed;
+      var minimum;
+      if (first < 0x80) {
+        chunks.push(String.fromCharCode(first));
+        continue;
+      } else if (first >= 0xc2 && first <= 0xdf) {
+        code = first & 0x1f;
+        needed = 1;
+        minimum = 0x80;
+      } else if (first >= 0xe0 && first <= 0xef) {
+        code = first & 0x0f;
+        needed = 2;
+        minimum = 0x800;
+      } else if (first >= 0xf0 && first <= 0xf4) {
+        code = first & 0x07;
+        needed = 3;
+        minimum = 0x10000;
+      } else {
+        throw new Error('Nội dung giải mã không phải UTF-8 hợp lệ');
+      }
+      if (i + needed > bytes.length) throw new Error('Nội dung UTF-8 bị thiếu byte');
+      for (var n = 0; n < needed; n++) {
+        var next = bytes[i++];
+        if ((next & 0xc0) !== 0x80) throw new Error('Nội dung UTF-8 không hợp lệ');
+        code = (code << 6) | (next & 0x3f);
+      }
+      if (code < minimum || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
+        throw new Error('Nội dung UTF-8 không hợp lệ');
+      }
+      chunks.push(String.fromCodePoint(code));
+    }
+    return chunks.join('');
+  }
+
+  function decryptChapter(encrypted, metadata) {
+    antiDebugCheck();
+    if (!metadata || typeof metadata !== 'object') throw new Error('Thiếu thông tin phiên đọc');
+    var bytes;
+    if (encrypted instanceof ArrayBuffer) {
+      bytes = new Uint8Array(encrypted);
+    } else if (ArrayBuffer.isView(encrypted)) {
+      bytes = new Uint8Array(encrypted.buffer, encrypted.byteOffset, encrypted.byteLength);
+    } else if (Array.isArray(encrypted)) {
+      bytes = new Uint8Array(encrypted);
+    } else {
+      throw new Error('Dữ liệu mã hóa không hợp lệ');
+    }
+    if (bytes.length < 68 || bytes[0] !== 84 || bytes[1] !== 50 || bytes[2] !== 52 || bytes[3] !== 67) {
+      throw new Error('Sai định dạng gói mã hóa');
+    }
+    var version = bytes[4] * 256 + bytes[5];
+    var chapterId = readU64(bytes, 8);
+    var blockSize = readU32(bytes, 16);
+    var rounds = readU32(bytes, 20);
+    var blockCount = readU32(bytes, 24);
+    var originalLength = readU64(bytes, 28);
+    if (version !== 1 || chapterId !== metadata.chapterId || blockSize !== 64 || rounds !== 4) {
+      throw new Error('Phiên bản hoặc thông tin chương không tương thích');
+    }
+    if (blockCount < 1 || blockCount > 100000 || originalLength < 0 || originalLength > 10000000) {
+      throw new Error('Kích thước nội dung không hợp lệ');
+    }
+    if (!Array.isArray(metadata.blockSeeds) || metadata.blockSeeds.length !== blockCount) {
+      throw new Error('Thiếu seed giải mã cho khối nội dung');
+    }
+
+    var covered = new Uint8Array(36 + bytes.length - 68);
+    covered.set(bytes.subarray(0, 36), 0);
+    covered.set(bytes.subarray(68), 36);
+    var checksum = sha256Bytes(covered);
+    for (var checksumIndex = 0; checksumIndex < 32; checksumIndex++) {
+      var expected = ('0' + bytes[36 + checksumIndex].toString(16)).slice(-2);
+      if (checksum.substring(checksumIndex * 2, checksumIndex * 2 + 2) !== expected) {
+        throw new Error('Checksum nội dung không khớp');
+      }
+    }
+
+    var plaintext = new Uint8Array(originalLength);
+    var offset = 68;
+    var outputOffset = 0;
+    for (var blockIndex = 0; blockIndex < blockCount; blockIndex++) {
+      if (offset + 8 > bytes.length) throw new Error('Gói mã hóa bị thiếu dữ liệu');
+      var index = readU32(bytes, offset);
+      var length = readU32(bytes, offset + 4);
+      offset += 8;
+      if (index !== blockIndex || length < 0 || length > blockSize || offset + length > bytes.length) {
+        throw new Error('Khối nội dung không hợp lệ');
+      }
+      var seed = metadata.blockSeeds[blockIndex];
+      if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) throw new Error('Seed giải mã không hợp lệ');
+      var block = decryptTextBlock(bytes.subarray(offset, offset + length), seed);
+      offset += length;
+      if (outputOffset + block.length > plaintext.length) throw new Error('Độ dài nội dung không khớp');
+      plaintext.set(block, outputOffset);
+      outputOffset += block.length;
+    }
+    if (offset !== bytes.length || outputOffset !== originalLength) throw new Error('Độ dài nội dung không khớp');
+    return decodeUtf8(plaintext);
+  }
+
+  // 7. Anti-debugging trap inside VM execution
   function antiDebugCheck() {
     var t0 = Date.now();
-    for (var i = 0; i < 200000; i++) {
+    for (var i = 0; i < 50000; i++) {
       var _dummy = (i * 3) ^ 0x5a;
     }
     var t1 = Date.now();
-    if (t1 - t0 > 100) {
+    if (t1 - t0 > 500) {
       throw new Error('Debugger detected');
     }
   }
 
   // Export to global scope
   var SecurityAPI = {
-    version: '2.4.0',
+    version: '3.0.0',
     getFingerprint: collectFingerprint,
     signRequest: signReaderRequest,
     decryptToCanvas: decryptToCanvas,
+    decryptChapter: decryptChapter,
     checkDebug: antiDebugCheck
   };
 

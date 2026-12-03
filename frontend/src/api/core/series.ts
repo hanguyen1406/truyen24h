@@ -15,6 +15,7 @@ export const followOrUnfollow = async (seriesId: string) => {
 export const checkInfo = async (seriesId: string) => {
   const { data } = await axios<{
     followed: boolean | null;
+    bookmarked: boolean | null;
     comment_count: number;
   }>({
     method: "POST",

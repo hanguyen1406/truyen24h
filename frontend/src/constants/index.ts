@@ -18,6 +18,8 @@ export class Constants {
   static readonly Nettrom = new NettromConstants();
   static readonly Roles = {
     ADMIN: "admin",
+    AUTHOR: "author",
+    READER: "reader",
     MOD: "mod",
     BANNED: "exile",
   };
@@ -30,6 +32,7 @@ export class Constants {
       history: "/nettrom/lich-su",
       scanlationGroup: (id: string) => `/nettrom/nhom-dich/${id}`,
       following: "/nettrom/theo-doi",
+      bookmarks: "/nettrom/yeu-thich",
       sync: "/nettrom/theo-doi?tab=sync",
     },
     tanamoe: {
@@ -43,6 +46,9 @@ export class Constants {
     loginWithRedirect: (redirectUrl: string) =>
       `/dang-nhap?redirectUrl=${encodeURIComponent(redirectUrl)}`,
     signup: "/dang-ky",
+    admin: "/admin",
+    author: "/author",
+    security: "/bao-mat",
     verifyEmail: "/xac-thuc",
     forgotPassword: "/quen-mat-khau",
     resetPassword: "/password-reset",

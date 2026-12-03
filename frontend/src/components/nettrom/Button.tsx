@@ -1,11 +1,14 @@
+import { Slottable } from "@radix-ui/react-slot";
 import { twMerge } from "tailwind-merge";
 import { ButtonProps, Button as ShadcnButton } from "../shadcn/button";
 
-export const Button = (
-  props: ButtonProps & {
-    icon?: React.ReactNode;
-  },
-) => {
+export const Button = ({
+  icon,
+  children,
+  ...props
+}: ButtonProps & {
+  icon?: React.ReactNode;
+}) => {
   return (
     <ShadcnButton
       {...props}
@@ -18,8 +21,8 @@ export const Button = (
         props.className,
       )}
     >
-      {props.icon && <span className="shrink-0">{props.icon}</span>}
-      {props.children}
+      {icon && <span className="shrink-0">{icon}</span>}
+      <Slottable>{children}</Slottable>
     </ShadcnButton>
   );
 };

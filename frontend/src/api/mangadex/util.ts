@@ -52,131 +52,375 @@ export class MangaDexError extends Error {
  ************************/
 
 /**
- * Transform an array of strings to query string params of the form
- * `name[]=value1&name[]=value2` etc
- *
- * @param {string} name
- * @param {string[]} [array]
- * @returns {string} Formatted query string params
- */
-const transformArrayForQueryString = function (name: string, array?: string[]) {
-  let qs = "";
-
-  if (array === undefined || array.length === 0) {
-    return qs;
-  }
-
-  for (const s of array) {
-    if (qs === "") {
-      qs += `${name}[]=${s}`;
-    } else {
-      qs += `&${name}[]=${s}`;
-    }
-  }
-
-  return qs;
-};
-
-/**
- * Build a query string from a request options object.
- *
- * @param {object} [options] A request options object to parse
- * @returns {string} The query string, including the starting '?' character
+ * Build an encoded query string from a request options object.
+ * Arrays become repeated parameters and order remains a nested object.
  */
 export const buildQueryStringFromOptions = function (options?: {
   [key: string]: any;
 }) {
-  const queryParams = [];
+  if (!options) return "";
 
-  if (options === undefined || Object.keys(options).length === 0) {
-    return "";
-  }
-
+  const queryParams = new URLSearchParams();
   for (const key of Object.keys(options)) {
-    if (options[key] === undefined) continue;
-    if (options[key] instanceof Array) {
-      queryParams.push(transformArrayForQueryString(key, options[key]));
-    } else if (options[key] instanceof Date) {
-      // /** @type {Date} */
-      const d = options[key];
-      queryParams.push(
-        `${key}=${d.toISOString().substring(0, d.toISOString().indexOf("."))}`,
-      );
-    } else if (key === "order") {
-      const order = options[key];
+    const value = options[key];
+    if (value === undefined || value === null || value === "") continue;
 
-      for (const o of Object.keys(order)) {
-        queryParams.push(`order[${o}]=${order[o]}`);
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        if (item !== undefined && item !== null && item !== "") {
+          queryParams.append(key, String(item));
+        }
+      }
+    } else if (value instanceof Date) {
+      queryParams.append(key, value.toISOString().substring(0, 19));
+    } else if (key === "order" && typeof value === "object") {
+      for (const field of Object.keys(value)) {
+        if (value[field] !== undefined) {
+          queryParams.append(`order[${field}]`, String(value[field]));
+        }
       }
     } else {
-      queryParams.push(`${key}=${options[key]}`);
+      queryParams.append(key, String(value));
     }
   }
 
-  const ret = `?${queryParams.join("&")}`;
-  return ret === "?" ? "" : ret;
+  const query = queryParams.toString();
+  return query ? `?${query}` : "";
 };
 
-/**
- * @template T
- * @param {string} method The HTTP method.
- * @param {string} path The endpoint path.
- * @param {AxiosRequestConfig} [options] Additional request options (such as request body, headers, etc.)
- * @returns A promise that resolves to a specific response object T.
- */
+const BACKEND_INTERNAL = typeof window !== 'undefined' ? '' : (process.env.BACKEND_INTERNAL_URL || 'http://localhost:8080');
+
+function createBackendUrl(path: string) {
+  const base = typeof window === "undefined" ? BACKEND_INTERNAL : window.location.origin;
+  return new URL(path, base);
+}
+
+async function fetchBackendJson(path: string): Promise<any> {
+  let res: Response;
+  try {
+    res = await fetch(`${BACKEND_INTERNAL}${path}`, { cache: "no-store" });
+  } catch {
+    throw new MangaDexError({ message: "Không thể kết nối máy chủ nội dung" });
+  }
+  const text = await res.text();
+  let body: any = null;
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = null;
+    }
+  }
+  if (!res.ok) {
+    throw new MangaDexError({
+      message: body?.message || `Máy chủ nội dung trả lỗi ${res.status}`,
+      status: res.status,
+      response: { data: body, headers: Object.fromEntries(res.headers.entries()) },
+    });
+  }
+  return body;
+}
+
+function mapMangaDtoToDex(m: any) {
+  const categoryNames = (m.categories || [])
+    .map((category: any) => category?.name?.trim())
+    .filter(Boolean);
+  const genreNames = (m.genres || "")
+    .split(",")
+    .map((genre: string) => genre.trim())
+    .filter(Boolean);
+  const tagNames = [...new Set([...categoryNames, ...genreNames])] as string[];
+  return {
+    id: m.slug || String(m.id),
+    type: "manga",
+    attributes: {
+      title: { vi: m.title, en: m.title },
+      altTitles: [],
+      description: { vi: m.description || "", en: m.description || "" },
+      status: (m.status || "ongoing").toLowerCase(),
+      contentRating: "safe",
+      tags: tagNames.map((name: string, idx: number) => ({
+        id: `tag-${idx}`,
+        type: "tag",
+        attributes: { name: { vi: name, en: name }, group: "genre" },
+      })),
+      year: m.createdAt ? new Date(m.createdAt).getFullYear() : null,
+      updatedAt: m.updatedAt || new Date().toISOString(),
+      createdAt: m.createdAt || new Date().toISOString(),
+      originalLanguage: "vi",
+    },
+    relationships: [
+      {
+        id: "cover-" + m.id,
+        type: "cover_art",
+        attributes: { fileName: m.coverUrl },
+      },
+      {
+        id: "author-" + m.id,
+        type: "author",
+        attributes: { name: m.author || "Tác giả" },
+      },
+    ],
+    cover: {
+      id: "cover-" + m.id,
+      type: "cover_art",
+      attributes: { fileName: m.coverUrl },
+    },
+    author: {
+      id: "author-" + m.id,
+      type: "author",
+      attributes: { name: m.author || "Tác giả" },
+    },
+    chapters: (m.chapters || [])
+      .filter((chapter: any) => String(chapter.status || "").toUpperCase() === "PUBLISHED")
+      .map((chapter: any) => mapChapterDtoToDex(chapter, m.slug || String(m.id), m.title)),
+  };
+}
+
+function mapChapterDtoToDex(ch: any, mangaSlug = "solo-leveling", mangaTitle = "Truyện") {
+  return {
+    id: String(ch.id),
+    type: "chapter",
+    attributes: {
+      volume: null,
+      chapter: String(ch.chapterNumber),
+      title: ch.title || `Chương ${ch.chapterNumber}`,
+      translatedLanguage: "vi",
+      externalUrl: null,
+      publishAt: ch.publishedAt || ch.createdAt || new Date().toISOString(),
+      readableAt: ch.publishedAt || ch.createdAt || new Date().toISOString(),
+      createdAt: ch.createdAt || new Date().toISOString(),
+      updatedAt: ch.publishedAt || ch.createdAt || new Date().toISOString(),
+      pages: ch.totalPages || 4,
+      version: 1,
+    },
+    relationships: [
+      {
+        id: mangaSlug,
+        type: "manga",
+        attributes: { title: { vi: mangaTitle, en: mangaTitle } }
+      }
+    ],
+    manga: {
+      id: mangaSlug,
+      type: "manga",
+      attributes: { title: { vi: mangaTitle, en: mangaTitle }, altTitles: [] },
+      cover: { attributes: { fileName: "" } }
+    }
+  };
+}
+
+function getParamValues(url: URL, name: string): string[] {
+  return [...url.searchParams.getAll(name), ...url.searchParams.getAll(`${name}[]`)]
+    .flatMap((value) => value.split(","))
+    .map((value) => value.trim())
+    .filter(Boolean);
+}
+
+function getLocalCategoryValues(url: URL, name: string): string[] {
+  return getParamValues(url, name).map((value) => {
+    const legacyTag = Constants.Nettrom.tags.find((tag) => tag.id === value);
+    return legacyTag?.attributes.name.en || value;
+  });
+}
+
+function getCatalogSort(order: any): [string, string] {
+  if (order?.latestUploadedChapter) return ["updatedAt", order.latestUploadedChapter];
+  if (order?.createdAt) return ["createdAt", order.createdAt];
+  if (order?.year) return ["createdAt", order.year];
+  if (order?.followedCount) return ["views", order.followedCount];
+  if (order?.title) return ["title", order.title];
+  if (order?.rating) return ["rating", order.rating];
+  if (order?.relevance) return ["updatedAt", order.relevance];
+  return ["updatedAt", "desc"];
+}
+
 export const createHttpsRequestPromise = async function <T>(
   method: string,
   path: string,
   options?: AxiosRequestConfig,
 ): Promise<{ data: T }> {
-  if (method === undefined) {
-    throw new Error(
-      "ERROR - createHttpsRequestPromise: Parameter `method` cannot be undefined",
-    );
-  } else if (method === "") {
-    throw new Error(
-      "ERROR - createHttpsRequestPromise: Parameter `method` cannot be blank",
-    );
-  } else if (path === undefined) {
-    throw new Error(
-      "ERROR - createHttpsRequestPromise: Parameter `path` cannot be undefined",
-    );
-  } else if (path === "") {
-    throw new Error(
-      "ERROR - createHttpsRequestPromise: Parameter `path` cannot be blank",
-    );
+  const url = new URL(`http://dummy${path}`);
+  const pathname = url.pathname;
+
+  // 1. Single manga detail: /manga/:id
+  const mangaDetailMatch = pathname.match(/^\/manga\/([^\/?#]+)$/);
+  if (mangaDetailMatch) {
+    const slug = mangaDetailMatch[1];
+    const m = await fetchBackendJson(`/api/manga/${encodeURIComponent(slug)}`);
+    return { data: { result: "ok", response: "entity", data: mapMangaDtoToDex(m) } as any };
   }
 
-  if (CORS_V2) {
-    const data = await customFetch(`${CORS_V2}/mangadex${path}`);
-
-    return { data };
+  // 2. Manga chapter aggregate: /manga/:id/aggregate
+  const mangaAggregateMatch = pathname.match(/^\/manga\/([^\/?#]+)\/aggregate$/);
+  if (mangaAggregateMatch) {
+    const slug = mangaAggregateMatch[1];
+    const aggregate = await fetchBackendJson(`/api/manga/${encodeURIComponent(slug)}/aggregate`);
+    return { data: aggregate as any };
   }
 
-  const encodedUrl = btoa(`${MANGADEX_API_URL}${path}`)
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_");
+  // 3. Manga chapters feed: /manga/:id/feed
+  const mangaFeedMatch = pathname.match(/^\/manga\/([^\/?#]+)\/feed$/);
+  if (mangaFeedMatch) {
+    const slug = mangaFeedMatch[1];
+    const limitValue = Number(url.searchParams.get("limit"));
+    const limit = Number.isInteger(limitValue) && limitValue >= 1 && limitValue <= 100
+      ? limitValue
+      : 100;
+    const offsetValue = Number(url.searchParams.get("offset"));
+    const offset = Number.isSafeInteger(offsetValue) && offsetValue >= 0 ? offsetValue : 0;
+    const order = Object.fromEntries(
+      [...url.searchParams.keys()]
+        .filter((key) => key.startsWith("order["))
+        .map((key) => [key.slice(6, -1), url.searchParams.get(key)]),
+    );
+    const sort = order.createdAt ? "createdAt"
+      : order.publishAt || order.readableAt ? "publishedAt"
+        : "chapterNumber";
+    const direction = order[sort] || order.chapter || "desc";
+    const backendUrl = createBackendUrl(`/api/manga/${encodeURIComponent(slug)}/chapters`);
+    backendUrl.searchParams.set("limit", String(limit));
+    backendUrl.searchParams.set("offset", String(offset));
+    backendUrl.searchParams.set("sort", sort);
+    backendUrl.searchParams.set("direction", direction === "asc" ? "asc" : "desc");
+    const page = await fetchBackendJson(`${backendUrl.pathname}${backendUrl.search}`);
+    const mapped = (page.data || []).map((chapter: any) =>
+      mapChapterDtoToDex(chapter, chapter.mangaSlug || slug, chapter.mangaTitle),
+    );
+    return {
+      data: {
+        result: "ok",
+        response: "collection",
+        data: mapped,
+        limit: page.limit,
+        offset: page.offset,
+        total: page.total,
+      } as any,
+    };
+  }
 
-  console.info("Request to API Mangadex: ", path, " -> ", encodedUrl);
+  // 3. Manga listing / search: /manga?...
+  if (pathname === "/manga") {
+    const title = url.searchParams.get("title")?.trim();
+    const genre = url.searchParams.get("genre")?.trim();
+    const yearValue = Number(url.searchParams.get("year"));
+    const year = Number.isInteger(yearValue) && yearValue >= 1 && yearValue <= 9999
+      ? yearValue
+      : undefined;
+    const limitValue = Number(url.searchParams.get("limit"));
+    const limit = Number.isInteger(limitValue) && limitValue >= 1 && limitValue <= 100
+      ? limitValue
+      : 24;
+    const offsetValue = Number(url.searchParams.get("offset"));
+    const offset = Number.isSafeInteger(offsetValue) && offsetValue >= 0 ? offsetValue : 0;
+    const categories = getLocalCategoryValues(url, "category");
+    const legacyIncludedTags = getLocalCategoryValues(url, "includedTags");
+    const statuses = getParamValues(url, "status");
+    const excludedCategories = getLocalCategoryValues(url, "excludedTags");
+    const [sort, direction] = getCatalogSort(
+      Object.fromEntries(
+        [...url.searchParams.keys()]
+          .filter((key) => key.startsWith("order["))
+          .map((key) => [key.slice(6, -1), url.searchParams.get(key)]),
+      ),
+    );
+    const backendUrl = createBackendUrl("/api/manga/catalog");
+    if (title) backendUrl.searchParams.set("q", title);
+    if (genre) backendUrl.searchParams.set("genre", genre);
+    if (year) backendUrl.searchParams.set("year", String(year));
+    for (const category of new Set([...categories, ...legacyIncludedTags])) {
+      backendUrl.searchParams.append("category", category);
+    }
+    for (const category of excludedCategories) {
+      backendUrl.searchParams.append("excludedCategory", category);
+    }
+    for (const status of statuses) backendUrl.searchParams.append("status", status);
+    backendUrl.searchParams.set("includedTagsMode", url.searchParams.get("includedTagsMode") === "AND" ? "AND" : "OR");
+    backendUrl.searchParams.set("excludedTagsMode", url.searchParams.get("excludedTagsMode") === "AND" ? "AND" : "OR");
+    backendUrl.searchParams.set("limit", String(limit));
+    backendUrl.searchParams.set("offset", String(offset));
+    backendUrl.searchParams.set("sort", sort);
+    backendUrl.searchParams.set("direction", direction);
 
-  const headers = new Headers();
-  headers.set("x-requested-with", "cubari");
-  const httpsRequestOptions: RequestInit = {
-    method: method,
-    headers,
+    const page = await fetchBackendJson(`${backendUrl.pathname}${backendUrl.search}`);
+    const list = Array.isArray(page.data) ? page.data : [];
+    const mapped = list.map(mapMangaDtoToDex);
+    return {
+      data: {
+        result: "ok",
+        response: "collection",
+        data: mapped,
+        limit: page.limit ?? limit,
+        offset: page.offset ?? offset,
+        total: page.total ?? mapped.length,
+      } as any,
+    };
+  }
+
+  // 4. Single chapter detail: /chapter/:id
+  const chapterDetailMatch = pathname.match(/^\/chapter\/([^\/?#]+)$/);
+  if (chapterDetailMatch) {
+    const id = chapterDetailMatch[1];
+    const ch = await fetchBackendJson(`/api/chapter/${encodeURIComponent(id)}`);
+    return {
+      data: {
+        result: "ok",
+        response: "entity",
+        data: mapChapterDtoToDex(ch, ch.mangaSlug, ch.mangaTitle),
+      } as any,
+    };
+  }
+
+  // 5. Chapter feed / latest updates: /chapter?...
+  if (pathname === "/chapter") {
+    const limitValue = Number(url.searchParams.get("limit"));
+    const limit = Number.isInteger(limitValue) && limitValue >= 1 && limitValue <= 100
+      ? limitValue
+      : 24;
+    const offsetValue = Number(url.searchParams.get("offset"));
+    const offset = Number.isSafeInteger(offsetValue) && offsetValue >= 0 ? offsetValue : 0;
+    const backendUrl = createBackendUrl("/api/manga/latest/chapters");
+    const mangaSlug = url.searchParams.get("manga")?.trim();
+    if (mangaSlug) backendUrl.searchParams.set("mangaSlug", mangaSlug);
+    backendUrl.searchParams.set("limit", String(limit));
+    backendUrl.searchParams.set("offset", String(offset));
+    const page = await fetchBackendJson(`${backendUrl.pathname}${backendUrl.search}`);
+    const mapped = (page.data || []).map((chapter: any) =>
+      mapChapterDtoToDex(chapter, chapter.mangaSlug, chapter.mangaTitle),
+    );
+    return {
+      data: {
+        result: "ok",
+        response: "collection",
+        data: mapped,
+        limit: page.limit,
+        offset: page.offset,
+        total: page.total,
+      } as any,
+    };
+  }
+
+  // 6. AtHome server: /at-home/server/:chapterId
+  if (pathname.includes("/at-home/server")) {
+    return {
+      data: {
+        baseUrl: "",
+        chapter: { hash: "local", data: [], dataSaver: [] },
+      } as any,
+    };
+  }
+
+  // 7. Fallback for static tags, scanlation groups, etc.
+  return {
+    data: {
+      result: "ok",
+      response: "collection",
+      data: [],
+      limit: 0,
+      offset: 0,
+      total: 0,
+    } as any,
   };
-
-  // merge the options object if it was provided
-  if (options) {
-    Object.assign(httpsRequestOptions, options);
-  }
-
-  const data = await customFetch(
-    `${CORS}/v1/cors/${encodedUrl}`,
-    httpsRequestOptions,
-  );
-
-  return { data };
 };
 
 /**

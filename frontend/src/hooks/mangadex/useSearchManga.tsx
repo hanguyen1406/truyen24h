@@ -1,6 +1,6 @@
 "use client";
 
-import useSWR from "swr/immutable";
+import useSWR from "swr";
 import { useMemo } from "react";
 import { MangadexApi } from "@/api";
 import { ExtendManga, MangaList } from "@/types/mangadex";
@@ -10,15 +10,9 @@ export default function useSearchManga(
   options: MangadexApi.Manga.GetSearchMangaRequestOptions,
   { enable }: { enable: boolean } = { enable: true },
 ) {
-  // avoid invalid vietnamese characters
-  if (options.title) {
-    options.title = encodeURIComponent(options.title);
-  }
+  // The adapter's query builder owns URL encoding.
   if (!options.includes) {
     options.includes = [MangadexApi.Static.Includes.COVER_ART];
-  }
-  if (options.offset && options.offset > 10000) {
-    options.offset = 10000 - (options.limit || 10);
   }
   const { data, error, isLoading, mutate } = useSWR(
     enable ? ["search-manga", options] : null,

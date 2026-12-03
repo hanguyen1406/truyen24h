@@ -16,5 +16,11 @@ public class ChapterDto {
     private String title;
     private String slug;
     private Integer totalPages;
+    private String status;
+    private Integer cipherVersion;
+    private Long contentLength;
     private LocalDateTime createdAt;
+    private LocalDateTime publishedAt;
+    private String mangaSlug;
+    private String mangaTitle;
 }

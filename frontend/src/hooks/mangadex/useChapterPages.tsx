@@ -1,59 +1,44 @@
-import useSWR from "swr/immutable";
-import { MangadexApi } from "@/api";
-import { useSettingsContext } from "@/contexts/settings";
-import { verifyChapterSessionWithVM } from "@/lib/api";
+"use client";
 
+import useSWR from "swr";
+
+import { MangadexApi } from "@/api";
+import { ReaderError } from "@/lib/api";
+import { useSettingsContext } from "@/contexts/settings";
+
+/**
+ * Legacy MangaDex image-page loader. Truyen24h numeric chapters are handled by
+ * useSecureChapterReader and must never be converted into image pages.
+ */
 export default function useChapterPages(chapterId: string | null) {
   const { dataSaver } = useSettingsContext();
-
-  const isNumericChapter = chapterId && /^\d+$/.test(chapterId);
 
   const { data, isLoading, error } = useSWR(
     chapterId ? ["chapter-pages", chapterId] : null,
     async () => {
-      // 1. If numeric chapter from Truyen24h secure system: perform VM Handshake!
-      if (isNumericChapter) {
-        try {
-          const session = await verifyChapterSessionWithVM(chapterId!);
-          return {
-            type: "TRUYEN24H_VM_SESSION",
-            session,
-            pages: session.pages?.map((p) => p.scrambledImageUrl) || [],
-          };
-        } catch (vmErr) {
-          console.error("VM Verification failed:", vmErr);
-          throw vmErr;
-        }
+      if (/^\d+$/.test(chapterId!)) {
+        throw new ReaderError(
+          "INVALID_RESPONSE",
+          "Chương Truyen24h phải được đọc bằng trình đọc văn bản mã hóa",
+        );
       }
-
-      // 2. Otherwise fetch from MangaDex
       return MangadexApi.AtHome.getAtHomeServerChapterId(chapterId!, {
         forcePort443: false,
       });
-    }
+    },
   );
 
-  let pages: string[] = [];
+  const response = data?.data;
+  const pages = response?.chapter
+    ? dataSaver
+      ? response.chapter.dataSaver.map(
+          (page) =>
+            `${response.baseUrl}/data-saver/${response.chapter.hash}/${page}`,
+        )
+      : response.chapter.data.map(
+          (page) => `${response.baseUrl}/data/${response.chapter.hash}/${page}`,
+        )
+    : [];
 
-  if (data) {
-    if ((data as any).type === "TRUYEN24H_VM_SESSION") {
-      pages = (data as any).pages || [];
-    } else {
-      const respData = (data as any)?.data as MangadexApi.AtHome.GetAtHomeServerChapterIdResponse;
-      const successData = respData?.chapter;
-      pages = successData
-        ? dataSaver
-          ? successData.dataSaver.map(
-              (originalData) =>
-                `${respData.baseUrl}/data-saver/${successData.hash}/${originalData}`
-            )
-          : successData.data.map(
-              (originalData) =>
-                `${respData.baseUrl}/data/${successData.hash}/${originalData}`
-            )
-        : [];
-    }
-  }
-
-  return { pages, isLoading, error, sessionData: (data as any)?.session };
+  return { pages, isLoading, error, sessionData: null };
 }

@@ -5,7 +5,9 @@ import lombok.*;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "reading_histories")
+@Table(name = "reading_histories", uniqueConstraints = {
+    @UniqueConstraint(columnNames = {"username", "mangaSlug"})
+})
 @Getter
 @Setter
 @NoArgsConstructor
@@ -27,6 +29,12 @@ public class ReadingHistory {
     private String coverUrl;
     private String chapterId;
     private String chapterTitle;
+
+    @Builder.Default
+    private Double progressPercent = 0.0;
+
+    @Builder.Default
+    private Integer scrollPosition = 0;
 
     @Column(nullable = false)
     @Builder.Default

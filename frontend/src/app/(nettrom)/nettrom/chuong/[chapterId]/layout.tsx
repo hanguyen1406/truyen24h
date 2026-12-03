@@ -40,10 +40,14 @@ export async function generateMetadata(
       return {
         title: `Đọc ${internalChapter.title || 'Chương ' + internalChapter.chapterNumber} - ${internalChapter.mangaTitle} tại ${Constants.APP_NAME}`,
         metadataBase: new URL(Constants.APP_URL),
-        openGraph: { images: [mdImage, ...previousImages] },
-        twitter: { images: [mdImage, ...previousImages] },
+        openGraph: { images: previousImages },
+        twitter: { images: previousImages },
       };
     }
+    return {
+      title: `Đọc chương ${id} tại ${Constants.APP_NAME}`,
+      metadataBase: new URL(Constants.APP_URL),
+    };
   }
 
   try {
@@ -93,57 +97,11 @@ export default async function Layout({
 }) {
   const id = params.chapterId;
 
-  // 1. Check if internal backend chapter (numeric)
   if (!isNaN(Number(id))) {
-    const internal = await fetchInternalChapter(id);
-    if (internal) {
-      const mockChapter: any = {
-        id: String(internal.id),
-        type: "chapter",
-        attributes: {
-          volume: null,
-          chapter: String(internal.chapterNumber),
-          title: internal.title || `Chương ${internal.chapterNumber}`,
-          translatedLanguage: "vi",
-          externalUrl: null,
-          publishAt: new Date().toISOString(),
-          readableAt: new Date().toISOString(),
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-          pages: internal.totalPages || 4,
-          version: 1,
-        },
-        relationships: [
-          {
-            id: internal.mangaSlug || String(internal.mangaId),
-            type: "manga",
-            attributes: {
-              title: { en: internal.mangaTitle, vi: internal.mangaTitle },
-            },
-          },
-        ],
-        manga: {
-          id: internal.mangaSlug || String(internal.mangaId),
-          type: "manga",
-          attributes: {
-            title: { en: internal.mangaTitle, vi: internal.mangaTitle },
-            altTitles: [],
-            description: { en: "", vi: "" },
-          },
-        },
-      };
-
-      return (
-        <ChapterContextProvider prefectchedChapter={mockChapter}>
-          <div className="mx-[-12px]">
-            <div className="w-full">{children}</div>
-          </div>
-        </ChapterContextProvider>
-      );
-    }
+    return children;
   }
 
-  // 2. Fallback to MangaDex
+  // Fallback to MangaDex
   try {
     const {
       data: { data: chapter },
@@ -161,30 +119,6 @@ export default async function Layout({
       </ChapterContextProvider>
     );
   } catch (error) {
-    const internal = await fetchInternalChapter(id);
-    if (internal) {
-      const mockChapter: any = {
-        id: String(internal.id),
-        type: "chapter",
-        attributes: {
-          chapter: String(internal.chapterNumber),
-          title: internal.title,
-          translatedLanguage: "vi",
-          pages: internal.totalPages || 4,
-        },
-        manga: {
-          id: internal.mangaSlug,
-          attributes: { title: { vi: internal.mangaTitle }, altTitles: [] },
-        },
-      };
-      return (
-        <ChapterContextProvider prefectchedChapter={mockChapter}>
-          <div className="mx-[-12px]">
-            <div className="w-full">{children}</div>
-          </div>
-        </ChapterContextProvider>
-      );
-    }
     if (error instanceof MangaDexError && error.status === 404) {
       return notFound();
     }

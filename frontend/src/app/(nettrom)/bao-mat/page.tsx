@@ -1,14 +1,15 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { isAxiosError } from 'axios';
+import { axios } from '@/api/core/axios';
 import { fetchAntiBotStats } from '@/lib/api';
 import { AntiBotStats } from '@/types';
 import {
   ShieldCheck,
   ShieldAlert,
   Cpu,
-  Lock,
   Terminal,
   RefreshCw,
   AlertTriangle,
@@ -18,34 +19,53 @@ import {
   ArrowLeft
 } from 'lucide-react';
 
+function getRequestError(error: unknown, fallback: string): string {
+  if (isAxiosError<{ message?: string }>(error)) {
+    const message = error.response?.data?.message;
+    if (typeof message === 'string' && message.trim()) return message;
+    if (error.message) return error.message;
+  }
+
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
 export default function AntiBotMonitorPage() {
   const [stats, setStats] = useState<AntiBotStats | null>(null);
+  const [statsError, setStatsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [clientFp, setClientFp] = useState<any>(null);
   const [botTestResult, setBotTestResult] = useState<string | null>(null);
   const [simulatingBot, setSimulatingBot] = useState(false);
 
   // Load client fingerprint and server stats
-  const refreshData = async () => {
+  const refreshData = useCallback(async () => {
     setLoading(true);
+    setStatsError(null);
     try {
       const data = await fetchAntiBotStats();
       setStats(data);
-    } catch (e) {
-      console.error('Failed to load stats:', e);
+    } catch (error) {
+      console.error('Failed to load stats:', error);
+      setStatsError(
+        getRequestError(error, 'Không thể tải dữ liệu giám sát chống bot'),
+      );
+    } finally {
+      setLoading(false);
     }
 
-    if (typeof window !== 'undefined' && (window as any).__TRUYEN24H_VM_CORE__) {
-      const vmCore = (window as any).__TRUYEN24H_VM_CORE__;
-      const fp = vmCore.getFingerprint();
-      setClientFp(fp);
+    try {
+      if (typeof window !== 'undefined' && (window as any).__TRUYEN24H_VM_CORE__) {
+        const vmCore = (window as any).__TRUYEN24H_VM_CORE__;
+        setClientFp(vmCore.getFingerprint());
+      }
+    } catch (error) {
+      console.error('Failed to load client fingerprint:', error);
     }
-    setLoading(false);
-  };
+  }, []);
 
   useEffect(() => {
-    refreshData();
-  }, []);
+    void refreshData();
+  }, [refreshData]);
 
   // Simulate a Bot Request (Missing VM signature or fake webdriver)
   const simulateBotRequest = async (type: 'bot_flags' | 'bad_sig' | 'expired_time') => {
@@ -64,24 +84,31 @@ export default function AntiBotMonitorPage() {
     };
 
     try {
-      const res = await fetch('/api/reader/verify-session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        setBotTestResult(`[HTTP ${res.status}] BỊ CHẶN: ${data.message || 'Không có quyền truy cập'}`);
+      const { data } = await axios.post<Record<string, unknown>>(
+        '/api/reader/verify-session',
+        payload,
+      );
+      setBotTestResult(`Thành công (Bất ngờ!): ${JSON.stringify(data)}`);
+    } catch (error) {
+      if (isAxiosError<{ message?: string }>(error)) {
+        const status = error.response?.status;
+        const prefix = status ? `[HTTP ${status}] ` : '';
+        let label = 'Lỗi kết nối';
+        if (status) {
+          label = status >= 500 ? 'Yêu cầu thất bại' : 'BỊ CHẶN';
+        }
+        setBotTestResult(
+          `${prefix}${label}: ${getRequestError(error, 'Không có quyền truy cập')}`,
+        );
       } else {
-        setBotTestResult(`Thành công (Bất ngờ!): ${JSON.stringify(data)}`);
+        setBotTestResult(
+          `Lỗi kết nối: ${getRequestError(error, 'Không thể gửi yêu cầu giả lập')}`,
+        );
       }
-    } catch (e: any) {
-      setBotTestResult(`Lỗi kết nối: ${e.message}`);
     } finally {
       setSimulatingBot(false);
-      // Refresh logs
-      fetchAntiBotStats().then(setStats);
+      // Refresh logs through the same authenticated client, including on errors.
+      await refreshData();
     }
   };
 
@@ -110,15 +137,37 @@ export default function AntiBotMonitorPage() {
 
         <button
           onClick={refreshData}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-dark-800 hover:bg-dark-700 text-neutral-200 border border-dark-600 transition-all self-start sm:self-auto"
+          disabled={loading}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-dark-800 hover:bg-dark-700 text-neutral-200 border border-dark-600 transition-all self-start sm:self-auto disabled:cursor-wait disabled:opacity-60"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           <span>Làm mới dữ liệu</span>
         </button>
       </div>
 
+      {statsError && !loading && (
+        <div
+          role="alert"
+          className="flex flex-col gap-3 rounded-xl border border-rose-500/40 bg-rose-950/40 p-4 text-sm text-rose-200 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{statsError}</span>
+          </div>
+          <button
+            onClick={refreshData}
+            className="self-start rounded-lg border border-rose-500/40 px-3 py-1.5 text-xs font-bold transition-colors hover:bg-rose-500/20 sm:self-auto"
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
+
       {/* Metric Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
+        aria-busy={loading}
+      >
         <div className="bg-dark-800/80 p-5 rounded-xl border border-dark-700 space-y-2">
           <span className="text-xs font-medium text-neutral-400">Tổng yêu cầu đọc chương</span>
           <div className="text-2xl font-extrabold text-white">
@@ -241,7 +290,11 @@ export default function AntiBotMonitorPage() {
         </div>
 
         {botTestResult && (
-          <div className="p-3.5 rounded-xl bg-dark-950 border border-rose-500/40 text-xs font-mono text-rose-400 flex items-center gap-2">
+          <div
+            role="status"
+            aria-live="polite"
+            className="p-3.5 rounded-xl bg-dark-950 border border-rose-500/40 text-xs font-mono text-rose-400 flex items-center gap-2"
+          >
             <ShieldAlert className="w-4 h-4 shrink-0" />
             <span>{botTestResult}</span>
           </div>
