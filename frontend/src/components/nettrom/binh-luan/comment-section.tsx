@@ -8,7 +8,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/shadcn/dropdown-menu";
-import { last } from "lodash";
 import Link from "next/link";
 import { twMerge } from "tailwind-merge";
 
@@ -58,10 +57,7 @@ export default function CommentSection({
   );
 
   useEffect(() => {
-    if (data)
-      setPageTotal(
-        Math.floor(data.comments.total / data.comments.per_page) + 1,
-      );
+    if (data) setPageTotal(Math.max(1, data.comments.last_page));
   }, [data, setPageTotal]);
 
   return (
@@ -117,25 +113,20 @@ export function CommentItem({
   const [editMode, setEditMode] = useState(false);
   const [viewMore, setViewMore] = useState(false);
 
-  const { data, size, setSize, isLoading } = useCommentReplyList(
-    viewMore && comment.reply_count > 2 && comment.replies
-      ? last(comment.replies)!.id
-      : null,
-  );
+  const { data, isLoading } = useCommentReplyList(viewMore ? comment.id : null);
 
-  const replies = data ? data.flatMap((page) => page.replies) : [];
-  const isReachingEnd = comment.reply_count <= replies.length + 2;
+  const replies = data?.replies ?? [];
+  const mergedReplies = Array.from(
+    new Map([...(comment.replies ?? []), ...replies].map((reply) => [reply.id, reply])).values(),
+  ).sort((a, b) => a.id - b.id);
 
   const onSubmitReply = useCallback(
     async (content: string) => {
       try {
         await AppApi.Comment.storeComment({
           content,
-          type:
-            comment.commentable_type === "App\\Models\\Series"
-              ? "series"
-              : "chapter",
-          typeId: comment.commentable.uuid,
+          type,
+          typeId,
           parentId: comment.id,
         });
         toast("Trả lời bình luận thành công!");
@@ -215,7 +206,7 @@ export function CommentItem({
                 <RoleBadge key={role} role={role} />
               ))}
               {type === "series" &&
-                comment.commentable_type === "App\\Models\\Chapter" &&
+                comment.commentable_type === "chapter" &&
                 comment.parent_id === 0 && (
                   <div className="truncate text-xs text-neutral-500 md:text-sm">
                     tại chương{" "}
@@ -237,7 +228,7 @@ export function CommentItem({
                 </div>
               ) : (
                 <ReadMore>
-                  <Markdown content={comment.content} />
+                  <Markdown content={comment.content} allowHtml />
                 </ReadMore>
               )}
             </div>
@@ -259,7 +250,8 @@ export function CommentItem({
             {Utils.Date.formatNowDistance(new Date(comment.created_at))} trước
           </div>
 
-          {user && user.id === comment.user.id && (
+          {(user?.id === comment.user.id ||
+            user?.role?.replace(/^ROLE_/, "").toUpperCase() === "ADMIN") && (
             <DropdownMenu>
               <DropdownMenuTrigger className="flex items-center gap-1.5 outline-none transition-colors hover:text-primary focus:outline-none">
                 <Iconify icon="lucide:more-horizontal" className="h-4 w-4" />
@@ -293,21 +285,9 @@ export function CommentItem({
           </div>
         )}
 
-        {((comment.replies && comment.replies.length > 0) ||
-          replies.length > 0) && (
+        {mergedReplies.length > 0 && (
           <div className="mt-4 flex flex-col gap-4">
-            {comment.replies &&
-              comment.replies.map((replyComment) => (
-                <CommentItem
-                  key={replyComment.id}
-                  comment={replyComment}
-                  refresh={refresh}
-                  type={type}
-                  typeId={typeId}
-                  user={user}
-                />
-              ))}
-            {replies.map((replyComment) => (
+            {mergedReplies.map((replyComment) => (
               <CommentItem
                 key={replyComment.id}
                 comment={replyComment}
@@ -320,23 +300,19 @@ export function CommentItem({
           </div>
         )}
 
-        {!isReachingEnd &&
-          comment.parent_id === 0 &&
-          comment.reply_count > 2 && (
-            <button
-              onClick={() =>
-                !viewMore ? setViewMore(true) : setSize(size + 1)
-              }
-              disabled={isLoading}
-              className="mt-4 flex items-center gap-2 self-start rounded-full bg-neutral-100 px-4 py-1.5 text-sm font-semibold text-primary transition-colors hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700"
-            >
-              <Iconify
-                icon={isLoading ? "lucide:loader-2" : "lucide:chevron-down"}
-                className={twMerge("h-4 w-4", isLoading && "animate-spin")}
-              />
-              {isLoading ? "Đang tải..." : "Xem thêm câu trả lời"}
-            </button>
-          )}
+        {!viewMore && comment.parent_id === 0 && comment.reply_count > 2 && (
+          <button
+            onClick={() => setViewMore(true)}
+            disabled={isLoading}
+            className="mt-4 flex items-center gap-2 self-start rounded-full bg-neutral-100 px-4 py-1.5 text-sm font-semibold text-primary transition-colors hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700"
+          >
+            <Iconify
+              icon={isLoading ? "lucide:loader-2" : "lucide:chevron-down"}
+              className={twMerge("h-4 w-4", isLoading && "animate-spin")}
+            />
+            {isLoading ? "Đang tải..." : "Xem thêm câu trả lời"}
+          </button>
+        )}
       </div>
     </div>
   );

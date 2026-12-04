@@ -103,7 +103,7 @@ function Comment({ comment }: { comment: RecentCommentResponse }) {
           </div>
         ) : (
           <ReadMore maxHeight={150}>
-            <Markdown content={comment.content} />
+            <Markdown content={comment.content} allowHtml />
           </ReadMore>
         )}
       </div>

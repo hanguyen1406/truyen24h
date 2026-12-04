@@ -8,7 +8,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Entity
-@Table(name = "chapters")
+@Table(name = "chapters", uniqueConstraints = {
+        @UniqueConstraint(columnNames = {"manga_id", "chapter_number"})
+})
 @Getter
 @Setter
 @NoArgsConstructor
@@ -25,7 +27,7 @@ public class Chapter {
     @JsonIgnore
     private Manga manga;
 
-    @Column(nullable = false)
+    @Column(name = "chapter_number", nullable = false)
     private Double chapterNumber;
 
     private String title;
@@ -33,9 +35,25 @@ public class Chapter {
     @Column(nullable = false)
     private String slug;
 
-    // Secret PRNG Seed for 2D Permutation Matrix Generation for this chapter
-    @Column(nullable = false)
+    @Column
     private Long matrixSeed;
+
+    @Column(name = "ciphertext_path")
+    private String ciphertextPath;
+
+    @Column(nullable = false)
+    @Builder.Default
+    private Integer cipherVersion = 1;
+
+    @Column(nullable = false)
+    @Builder.Default
+    private String status = "DRAFT";
+
+    @Builder.Default
+    private LocalDateTime publishedAt = null;
+
+    @Builder.Default
+    private Long contentLength = 0L;
 
     @Builder.Default
     private Integer totalPages = 0;

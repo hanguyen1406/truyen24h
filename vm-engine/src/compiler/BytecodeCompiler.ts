@@ -1,5 +1,5 @@
 import * as acorn from 'acorn';
-import { OP_GROUPS, pickVariant, VARIANT_TO_GROUP } from './Opcode';
+import { OP_GROUPS, pickVariant, SEGMENT_COUNT, segmentOpcodeMask, VARIANT_TO_GROUP } from './Opcode';
 import type { CompileResult, PatchEntry } from './types';
 import * as Stmts from './nodes/statements';
 import { preObfuscateAST } from './PreObfuscator';
@@ -17,6 +17,7 @@ export class BytecodeCompiler {
   public warnings: string[] = [];
   private fakeCallCounter = 0;
   private segmentCounter = 0;
+  private currentSegment = 0;
   private opsSinceLastSegment = 0;
   private _tdzWarningEmitted = false;
   private _strictWarningEmitted = false;
@@ -49,14 +50,19 @@ export class BytecodeCompiler {
   private _opcodePos: number[] = [];
 
   emit(opcode: number, ...operands: number[]): void {
-    this._opcodePos.push(this.code.length);
-    this.code.push(opcode ^ (this.code.length & 0xFF));
-    for (const op of operands) {
-      this.code.push((op >>> 24) & 0xFF, (op >>> 16) & 0xFF, (op >>> 8) & 0xFF, op & 0xFF);
-    }
+    this.emitRaw(opcode, ...operands);
     this.opsSinceLastSegment++;
     this.maybeInjectSegmentSwitch();
     this.maybeInjectFakeOps();
+  }
+
+  private emitRaw(opcode: number, ...operands: number[]): void {
+    this._opcodePos.push(this.code.length);
+    this.code.push(this.currentSegment & 0xff);
+    this.code.push(opcode ^ segmentOpcodeMask(this.currentSegment) ^ (this.code.length & 0xFF));
+    for (const op of operands) {
+      this.code.push((op >>> 24) & 0xFF, (op >>> 16) & 0xFF, (op >>> 8) & 0xFF, op & 0xFF);
+    }
   }
 
   emitPoly(groupName: string, ...operands: number[]): void {
@@ -69,7 +75,7 @@ export class BytecodeCompiler {
   emitJump(opcode: number, label: string): void {
     const addr = this.currentAddr();
     this.emit(opcode, 0);
-    this.patches.push({ addr: addr + 1, label });
+    this.patches.push({ addr: addr + 2, label });
   }
 
   emitJumpPoly(groupName: string, label: string): void {
@@ -77,8 +83,26 @@ export class BytecodeCompiler {
     this.emitJump(variant, label);
   }
 
-  private maybeInjectSegmentSwitch(): void {}
-  private maybeInjectFakeOps(): void {}
+  private maybeInjectSegmentSwitch(): void {
+    if (this.opsSinceLastSegment < BytecodeCompiler.SEGMENT_INTERVAL) return;
+    const nextSegment = (this.currentSegment + 1) % SEGMENT_COUNT;
+    this.emitRaw(pickVariant('SEGMENT_SWITCH'));
+    this.code.push(nextSegment);
+    this.currentSegment = nextSegment;
+    this.segmentCounter++;
+    this.opsSinceLastSegment = 0;
+  }
+
+  private maybeInjectFakeOps(): void {
+    if (Math.random() >= 0.12) return;
+    const value = Math.floor(Math.random() * 0x7fffffff);
+    if (Math.random() < 0.5) {
+      this.emitRaw(pickVariant('FAKE_ADD'), value);
+    } else {
+      this.emitRaw(pickVariant('FAKE_CALL'), value);
+    }
+    this.fakeCallCounter++;
+  }
 
   private compileObjectPatternDestructure(pattern: any, sourceVar: string): void {
     // First, collect all property names for RestElement handling

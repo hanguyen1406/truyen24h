@@ -1,23 +1,48 @@
 import { Constants } from "@/constants";
-import { Utils } from "@/utils";
-import Axios from "axios";
+import { clearAccessToken, getAccessToken } from "@/lib/auth";
+import {
+  isCredentialEndpoint,
+  shouldClearAccessToken,
+} from "@/lib/auth-session.mjs";
+import { getBackendBaseUrl } from "@/lib/backend-url.mjs";
+import Axios, { AxiosError } from "axios";
 
 const axios = Axios.create({
-  baseURL: Constants.BACKEND_URL,
   headers: {
     "X-Requested-With": "XMLHttpRequest",
   },
-  withCredentials: true,
-  withXSRFToken: true,
 });
 
 axios.interceptors.request.use(
   (config) => {
-    // Dynamically set the baseURL before each request
-    config.baseURL = Utils.Url.getBackendUrl();
+    config.baseURL = getBackendBaseUrl();
+
+    const token = getAccessToken();
+    if (token && !isCredentialEndpoint(config.url)) {
+      config.headers.Authorization = `Bearer ${token}`;
+    } else {
+      delete config.headers.Authorization;
+    }
+
     return config;
   },
-  (error) => {
+  (error) => Promise.reject(error),
+);
+
+axios.interceptors.response.use(
+  (response) => response,
+  (error: AxiosError) => {
+    if (
+      shouldClearAccessToken(
+        error.response?.status,
+        error.config?.url,
+        error.config?.headers?.Authorization,
+        getAccessToken(),
+      )
+    ) {
+      clearAccessToken();
+    }
+
     return Promise.reject(error);
   },
 );

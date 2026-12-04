@@ -7,7 +7,6 @@ import StarterKit from "@tiptap/starter-kit";
 import { Color } from "@tiptap/extension-color";
 import ListItem from "@tiptap/extension-list-item";
 import TextStyle from "@tiptap/extension-text-style";
-import Dropcursor from "@tiptap/extension-dropcursor";
 import Image from "@tiptap/extension-image";
 import Link from "@tiptap/extension-link";
 import { Editor, EditorContent, useEditor } from "@tiptap/react";
@@ -208,7 +207,6 @@ const extensions = [
     },
   }),
   Image,
-  Dropcursor,
   Link.configure({
     openOnClick: false,
     autolink: true,
@@ -262,6 +260,7 @@ const CommentEditor = ({
   const editor = useEditor({
     extensions,
     content: content ?? "",
+    immediatelyRender: false,
     editorProps: {
       attributes: {
         class:

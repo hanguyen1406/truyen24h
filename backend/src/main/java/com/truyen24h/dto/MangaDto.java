@@ -21,9 +21,13 @@ public class MangaDto {
     private String artist;
     private String status;
     private String genres;
+    private List<CategoryDto> categories;
+    private Long ownerId;
+    private String visibility;
     private Long views;
     private Double rating;
     private Integer totalChapters;
     private List<ChapterDto> chapters;
+    private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

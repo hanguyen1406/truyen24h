@@ -10,14 +10,12 @@ import { FaArrowDown, FaArrowUp, FaRedo, FaSearch } from "react-icons/fa";
 import { MangadexApi } from "@/api";
 import { Utils } from "@/utils";
 import { useToggle } from "@/hooks/useToggle";
-import { Constants } from "@/constants";
 
 import MultiSelectDropdown from "../multiselect-dropdown";
 import { Button } from "../Button";
 
 import FilterTag from "./filter-tag";
 import Input from "../input";
-import AuthorSearchInput from "./author-search-input";
 
 type Inputs = MangadexApi.Manga.GetSearchMangaRequestOptions & {
   orderType?: string;
@@ -31,44 +29,37 @@ const optionlize = (
 export default function SearchMangaForm() {
   const router = useRouter();
   const params = useSearchParams();
+  const queryString = params.toString();
   const [showFilter, toggle] = useToggle(false);
 
   const { register, handleSubmit, watch, reset, setValue } = useForm<Inputs>(
     {},
   );
   const onSubmit: SubmitHandler<Inputs> = (data) => {
-    router.push(Utils.Url.getSearchNetTromUrl(data));
+    router.push(
+      Utils.Url.getSearchNetTromUrl({
+        ...data,
+        offset: 0,
+        title: data.title?.trim() || undefined,
+        year: Number.isFinite(data.year) ? data.year : undefined,
+      }),
+    );
   };
   const values = watch();
 
   const dirtyValues = useMemo(() => {
     const result = [];
-    if (values.artists && values.artists.length) result.push("artists");
-    if (values.authors && values.authors.length) result.push("authors");
-    if (
-      values.availableTranslatedLanguage &&
-      values.availableTranslatedLanguage.length
-    )
-      result.push("availableTranslatedLanguage");
-    if (values.contentRating && values.contentRating.length)
-      result.push("contentRating");
-    if (values.originalLanguage && values.originalLanguage.length)
-      result.push("originalLanguage");
-    if (values.publicationDemographic && values.publicationDemographic.length)
-      result.push("publicationDemographic");
+    if (values.title) result.push("title");
+    if (values.category?.length || values.excludedTags?.length) result.push("tag");
     if (values.status && values.status.length) result.push("status");
     if (values.year) result.push("year");
-    if (
-      (values.includedTags && values.includedTags.length) ||
-      (values.excludedTags && values.excludedTags.length)
-    )
-      result.push("tag");
     return result;
   }, [values]);
 
   useEffect(() => {
-    const normalizedParams: Inputs = Utils.Mangadex.normalizeParams(params);
-    if (!params.get("orderType") && normalizedParams.order) {
+    const currentParams = new URLSearchParams(queryString);
+    const normalizedParams: Inputs = Utils.Mangadex.normalizeParams(currentParams);
+    if (!currentParams.get("orderType") && normalizedParams.order) {
       if (
         normalizedParams.order.latestUploadedChapter ===
         MangadexApi.Static.Order.DESC
@@ -91,8 +82,15 @@ export default function SearchMangaForm() {
       else if (normalizedParams.order.rating === MangadexApi.Static.Order.DESC)
         normalizedParams.orderType = "5";
     }
-    reset({ ...normalizedParams });
-  }, [params, reset]);
+    reset({
+      ...normalizedParams,
+      title: normalizedParams.title ?? "",
+      category: normalizedParams.category ?? [],
+      excludedTags: normalizedParams.excludedTags ?? [],
+      status: normalizedParams.status ?? [],
+      orderType: normalizedParams.orderType ?? "0",
+    });
+  }, [queryString, reset]);
 
   useEffect(() => {
     const orderType = values.orderType;
@@ -138,6 +136,7 @@ export default function SearchMangaForm() {
               id="default-search"
               placeholder="Tìm kiếm truyện"
               icon={<FaSearch />}
+              {...register("title")}
             />
           </div>
           <Button
@@ -160,38 +159,6 @@ export default function SearchMangaForm() {
               <FilterTag values={values} setValue={setValue} />
             </div>
             <div>
-              <label>Nội dung</label>
-              <MultiSelectDropdown
-                options={Object.values(
-                  MangadexApi.Static.MangaContentRating,
-                ).map((v) =>
-                  optionlize(v, Utils.Mangadex.translateContentRating),
-                )}
-                selectedValues={values.contentRating || []}
-                onChange={(newValue) => {
-                  setValue(
-                    "contentRating",
-                    newValue as MangadexApi.Static.MangaContentRating[],
-                  );
-                }}
-              />
-            </div>
-            <div>
-              <label>Đối tượng</label>
-              <MultiSelectDropdown
-                options={Object.values(
-                  MangadexApi.Static.MangaPublicationDemographic,
-                ).map((v) => optionlize(v))}
-                selectedValues={values.publicationDemographic || []}
-                onChange={(newValue) => {
-                  setValue(
-                    "publicationDemographic",
-                    newValue as MangadexApi.Static.MangaPublicationDemographic[],
-                  );
-                }}
-              />
-            </div>
-            <div>
               <label>Tình trạng</label>
               <MultiSelectDropdown
                 options={Object.values(
@@ -211,58 +178,10 @@ export default function SearchMangaForm() {
               <label>Năm phát hành</label>
               <Input
                 type="number"
-                {...register("year")}
+                {...register("year", {
+                  setValueAs: (value) => (value === "" ? undefined : Number(value)),
+                })}
                 placeholder="Năm phát hành"
-              />
-            </div>
-            <div>
-              <AuthorSearchInput
-                type="author"
-                values={values}
-                setValue={setValue}
-              />
-            </div>
-            <div>
-              <AuthorSearchInput
-                type="artist"
-                values={values}
-                setValue={setValue}
-              />
-            </div>
-            <div>
-              <label>Quốc gia</label>
-              <MultiSelectDropdown
-                options={Constants.Nettrom.languages.map((v) => ({
-                  value: v.code,
-                  label: v.name,
-                }))}
-                selectedValues={values.originalLanguage || []}
-                onChange={(newValue) => {
-                  setValue("originalLanguage", newValue);
-                }}
-                language
-                anyLabel="Tất cả quốc gia"
-              />
-            </div>
-            <div>
-              <label>Ngôn ngữ bản dịch</label>
-              <MultiSelectDropdown
-                options={[
-                  {
-                    value: "vi",
-                    label: "Tiếng Việt",
-                  },
-                  {
-                    value: "en",
-                    label: "Tiếng Anh",
-                  },
-                ]}
-                selectedValues={values.availableTranslatedLanguage || []}
-                onChange={(newValue) => {
-                  setValue("availableTranslatedLanguage", newValue);
-                }}
-                language
-                anyLabel="Tất cả ngôn ngữ"
               />
             </div>
             <div>
@@ -311,7 +230,22 @@ export default function SearchMangaForm() {
               className="rounded-lg"
               type="button"
               onClick={() => {
-                reset();
+                reset({
+                  title: "",
+                  category: [],
+                  excludedTags: [],
+                  status: [],
+                  year: undefined,
+                  orderType: "0",
+                  order: {
+                    latestUploadedChapter: MangadexApi.Static.Order.DESC,
+                  },
+                  limit: 12,
+                  offset: 0,
+                });
+                router.push(
+                  Utils.Url.getSearchNetTromUrl({ limit: 12, offset: 0 }),
+                );
               }}
               icon={<FaRedo />}
             >
@@ -328,15 +262,10 @@ export default function SearchMangaForm() {
 }
 
 const TRANSLATED_FIELD: Record<string, string> = {
-  artists: "hoạ sĩ",
-  authors: "tác giả",
-  availableTranslatedLanguage: "ngôn ngữ bản dịch",
-  contentRating: "nội dung",
-  originalLanguage: "quốc gia",
-  publicationDemographic: "đối tượng",
+  title: "tựa đề",
   status: "tình trạng",
   year: "năm phát hành",
-  tag: "tag",
+  tag: "thể loại",
 };
 
 const ORDER_TYPE: Record<string, string> = {

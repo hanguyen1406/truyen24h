@@ -27,7 +27,18 @@ public class User {
 
     @Column(nullable = false)
     @Builder.Default
-    private String role = "ROLE_USER"; // ROLE_USER, ROLE_ADMIN
+    private String role = "ROLE_READER";
+
+    private String displayName;
+    private String avatarUrl;
+
+    @Column(nullable = false)
+    @Builder.Default
+    private String status = "ACTIVE";
+
+    @Column(nullable = false, columnDefinition = "integer default 0")
+    @Builder.Default
+    private int authVersion = 0;
 
     @Column(nullable = false, updatable = false)
     @Builder.Default

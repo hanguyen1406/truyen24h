@@ -52,7 +52,6 @@ export default function NettromLayout({
   const copyrightYear = new Date().getFullYear();
   return (
     <LayoutWrapper id="nettrom">
-      <script src="/secure-reader-vm.js" />
       <NextTopLoader
         zIndex={1000}
         easing="ease-in-out"

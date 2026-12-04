@@ -76,6 +76,10 @@ export type GetSearchMangaRequestOptions = {
   title?: string;
   authors?: string[];
   artists?: string[];
+  /** Local category slugs, names, or IDs. */
+  category?: string[];
+  /** Local genre name, matched against the comma-separated genres field. */
+  genre?: string;
   /** Year of release */
   year?: number;
   includedTags?: string[];

@@ -2,7 +2,7 @@
   "name": "truyen24h",
   "version": "1.0.0",
   "private": true,
-  "description": "Truyen24h - Hệ thống đọc truyện bảo mật ma trận hoán vị 2D và máy ảo Bytecode VM",
+  "description": "Truyen24h - Hệ thống đọc truyện bảo mật nội dung T24C và máy ảo Bytecode VM",
   "scripts": {
     "start": "node run-all.js",
     "dev": "node run-all.js --dev",
@@ -11,8 +11,8 @@
     "frontend:dev": "cd frontend && npm run dev",
     "build:backend": "cd backend && .\\mvnw.cmd clean package -DskipTests",
     "build:frontend": "cd frontend && npm run build",
-    "build:vm": "cd vm-engine && npx ts-node compile-secure-vm.ts",
-    "build": "npm run build:backend && npm run build:frontend"
+    "build:vm": "cd vm-engine && npm run compile:secure",
+    "build": "npm run build:vm && npm run build:backend && npm run build:frontend"
   },
   "author": "Truyen24h Team",
   "license": "MIT"

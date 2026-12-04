@@ -1,13 +1,11 @@
 import { useCallback, useRef, useState } from "react";
-import { groupBy } from "lodash";
 import { UseFormSetValue } from "react-hook-form";
 
-import { Constants } from "@/constants";
 import { useToggle } from "@/hooks/useToggle";
+import { useTags } from "@/hooks/mangadex";
 
 import { Button } from "../Button";
 import { Alert } from "../Alert";
-import { Utils } from "@/utils";
 import { MangadexApi } from "@/api";
 import { twMerge } from "tailwind-merge";
 import React from "react";
@@ -22,6 +20,7 @@ export default function FilterTag({
   const [showTagFilter, toggleShowTagFilter, setShowTagFilter] =
     useToggle(false);
   const [query, setQuery] = useState("");
+  const { tags } = useTags();
 
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -44,37 +43,30 @@ export default function FilterTag({
 
   const getTagState = useCallback(
     (tag: string) => {
-      if (values.includedTags?.includes(tag)) return 1;
+      if (values.category?.includes(tag)) return 1;
       if (values.excludedTags?.includes(tag)) return -1;
       return 0;
     },
-    [values.includedTags, values.excludedTags],
+    [values.category, values.excludedTags],
   );
 
   const updateTagState = useCallback(
     (tag: string) => {
-      console.log(tag);
       switch (getTagState(tag)) {
         case 1:
-          setValue("includedTags", [
-            ...(values.includedTags?.filter((t) => t !== tag) || []),
-          ]);
+          setValue("category", values.category?.filter((value) => value !== tag) || []);
           setValue("excludedTags", [...(values.excludedTags || []), tag]);
           break;
         case 0:
-          setValue("includedTags", [...(values.includedTags || []), tag]);
+          setValue("category", [...(values.category || []), tag]);
           break;
         case -1:
-          setValue("includedTags", [
-            ...(values.includedTags?.filter((t) => t !== tag) || []),
-          ]);
-          setValue("excludedTags", [
-            ...(values.excludedTags?.filter((t) => t !== tag) || []),
-          ]);
+          setValue("category", values.category?.filter((value) => value !== tag) || []);
+          setValue("excludedTags", values.excludedTags?.filter((value) => value !== tag) || []);
           break;
       }
     },
-    [getTagState, setValue],
+    [getTagState, setValue, values.category, values.excludedTags],
   );
 
   return (
@@ -88,12 +80,12 @@ export default function FilterTag({
           className="flex w-full items-center justify-between rounded-lg border-2 border-neutral-300 bg-neutral-50 p-2.5 text-neutral-900 focus:border-purple-500 focus:ring-purple-500 dark:border-neutral-600 dark:bg-neutral-700 dark:text-white dark:placeholder-neutral-400 dark:focus:border-purple-500 dark:focus:ring-purple-500"
         >
           <div className="line-clamp-1 capitalize">
-            {values.includedTags?.length ? (
-              <span>chọn {values.includedTags.length} tag</span>
+            {values.category?.length ? (
+              <span>chọn {values.category.length} tag</span>
             ) : (
               ""
             )}
-            {values.includedTags?.length && values.excludedTags?.length ? (
+            {values.category?.length && values.excludedTags?.length ? (
               <span> và </span>
             ) : (
               ""
@@ -103,7 +95,7 @@ export default function FilterTag({
             ) : (
               ""
             )}
-            {!values.includedTags?.length && !values.excludedTags?.length && (
+            {!values.category?.length && !values.excludedTags?.length && (
               <span>Tất cả</span>
             )}
           </div>
@@ -167,51 +159,34 @@ export default function FilterTag({
                 title="Nhấn 1 lần để lựa chọn, nhấn 2 lần để loại trừ"
               />
               <div>
-                {Object.entries(
-                  groupBy(Constants.Nettrom.tags, "attributes.group"),
-                ).map(([group, tags]) => (
-                  <div key={group} className="mb-2">
-                    <h2 className="mb-2 font-bold">
-                      {Utils.Mangadex.translateTagGroup(group)}
-                    </h2>
-                    <div className="flex flex-wrap gap-2">
-                      {tags
-                        .filter((tag) =>
-                          tag.attributes.name.en
-                            .toLowerCase()
-                            .includes(query.toLowerCase()),
-                        )
-                        .sort((a, b) =>
-                          a.attributes.name.en.localeCompare(
-                            b.attributes.name.en,
-                          ),
-                        )
-                        .map((tag) => {
-                          const state = getTagState(tag.id);
-                          return (
-                            <button
-                              type="button"
-                              key={tag.id}
-                              className={twMerge(
-                                "rounded-xl border p-2 text-xs dark:bg-neutral-800",
-                                state === 1 &&
-                                  "border-emerald-500 text-emerald-500",
-                                state === -1 &&
-                                  "border-dashed border-red-500 text-red-500",
-                                state === 0 &&
-                                  "border-neutral-800 text-neutral-200",
-                              )}
-                              onClick={() => {
-                                updateTagState(tag.id);
-                              }}
-                            >
-                              {tag.attributes.name.en}
-                            </button>
-                          );
-                        })}
-                    </div>
-                  </div>
-                ))}
+                {tags.length === 0 && (
+                  <p className="text-sm text-muted-foreground">Chưa có thể loại nào.</p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  {[...tags]
+                    .sort((a, b) => a.attributes.name.en.localeCompare(b.attributes.name.en))
+                    .filter((tag) =>
+                      tag.attributes.name.en.toLowerCase().includes(query.toLowerCase()),
+                    )
+                    .map((tag) => {
+                      const state = getTagState(tag.id);
+                      return (
+                        <button
+                          type="button"
+                          key={tag.id}
+                          className={twMerge(
+                            "rounded-xl border p-2 text-xs dark:bg-neutral-800",
+                            state === 1 && "border-emerald-500 text-emerald-500",
+                            state === -1 && "border-dashed border-red-500 text-red-500",
+                            state === 0 && "border-neutral-800 text-neutral-200",
+                          )}
+                          onClick={() => updateTagState(tag.id)}
+                        >
+                          {tag.attributes.name.en}
+                        </button>
+                      );
+                    })}
+                </div>
               </div>
             </div>
           </div>

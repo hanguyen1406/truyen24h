@@ -22,7 +22,7 @@ public class AntiBotSecurityService {
 
     private final DeviceFingerprintLogRepository fingerprintLogRepository;
 
-    @Value("${app.security.secret-salt:truyen24h_vm_matrix_security_salt_2026}")
+    @Value("${app.security.secret-salt}")
     private String secretSalt;
 
     @Value("${app.security.replay-window-ms:60000}")
@@ -32,12 +32,20 @@ public class AntiBotSecurityService {
     private final Map<String, Long> nonceCache = new ConcurrentHashMap<>();
 
     public static class VerificationResult {
-        public boolean valid;
-        public String reason;
+        private final boolean valid;
+        private final String reason;
 
         public VerificationResult(boolean valid, String reason) {
             this.valid = valid;
             this.reason = reason;
+        }
+
+        public boolean valid() {
+            return valid;
+        }
+
+        public String reason() {
+            return reason;
         }
     }
 
@@ -48,7 +56,10 @@ public class AntiBotSecurityService {
         long now = System.currentTimeMillis();
 
         // 1. Basic validation
-        if (req.getFingerprint() == null || req.getSignature() == null || req.getNonce() == null || req.getTimestamp() == null) {
+        if (req.getFingerprint() == null || req.getSignature() == null || req.getNonce() == null || req.getTimestamp() == null
+                || !req.getFingerprint().matches("[a-fA-F0-9]{64}")
+                || !req.getSignature().matches("[a-fA-F0-9]{64}")
+                || req.getNonce().length() < 16 || req.getNonce().length() > 128) {
             logAttempt(req, clientIp, userAgent, false, "MISSING_REQUIRED_FIELDS");
             return new VerificationResult(false, "Thiếu trường xác thực bắt buộc từ máy ảo");
         }
@@ -62,14 +73,16 @@ public class AntiBotSecurityService {
 
         // 3. Clean expired nonces and verify nonce uniqueness
         cleanExpiredNonces(now);
-        if (nonceCache.containsKey(req.getNonce())) {
+        if (nonceCache.putIfAbsent(req.getNonce(), now + replayWindowMs) != null) {
             logAttempt(req, clientIp, userAgent, false, "DUPLICATE_NONCE");
             return new VerificationResult(false, "Nonce đã được sử dụng (Chống gửi lại gói tin)");
         }
-        nonceCache.put(req.getNonce(), now + replayWindowMs);
-
         // 4. Bot score & headless automation checks
         int botScore = req.getBotScore() != null ? req.getBotScore() : 0;
+        if (botScore < 0 || botScore > 100) {
+            logAttempt(req, clientIp, userAgent, false, "INVALID_BOT_SCORE");
+            return new VerificationResult(false, "Điểm rủi ro thiết bị không hợp lệ");
+        }
         if (botScore >= 50) {
             logAttempt(req, clientIp, userAgent, false, "BOT_DETECTED (Score=" + botScore + ")");
             return new VerificationResult(false, "Phát hiện môi trường tự động hóa hoặc bot không hợp lệ");
@@ -91,12 +104,11 @@ public class AntiBotSecurityService {
         );
 
         String expectedSignature = sha256(expectedPayload);
-        if (!expectedSignature.equalsIgnoreCase(req.getSignature())) {
+        if (!MessageDigest.isEqual(expectedSignature.getBytes(StandardCharsets.UTF_8),
+                req.getSignature().getBytes(StandardCharsets.UTF_8))) {
             logAttempt(req, clientIp, userAgent, false, "INVALID_VM_SIGNATURE");
             return new VerificationResult(false, "Chữ ký số máy ảo không hợp lệ");
         }
-
-        // Signature and fingerprint valid!
         logAttempt(req, clientIp, userAgent, true, "OK");
         return new VerificationResult(true, "Xác thực thành công");
     }

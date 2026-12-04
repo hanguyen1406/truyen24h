@@ -42,7 +42,10 @@ export default function LicensedTitles() {
               },
             }}
             spaceBetween={20}
-            loop
+            loop={
+              data != null &&
+              data.items.filter((item) => !!item.expand.assets_via_book).length > 4
+            }
           >
             {data?.items
               .filter((i) => !!i.expand.assets_via_book)
@@ -79,12 +82,6 @@ export default function LicensedTitles() {
                           <h3 className="mb-1 line-clamp-2 text-[16px] font-semibold leading-tight text-white group-hover:line-clamp-4">
                             {title}
                           </h3>
-                          <Link
-                            href={url}
-                            className="text-web-title transition hover:text-web-titleLighter"
-                          >
-                            {""}
-                          </Link>
                           <p className="time mb-0 mt-1 flex h-0 items-center gap-2 overflow-hidden text-[12px] text-muted-foreground group-hover:h-auto">
                             <FaClock />{" "}
                             <span>

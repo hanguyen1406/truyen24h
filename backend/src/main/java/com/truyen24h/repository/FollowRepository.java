@@ -13,4 +13,5 @@ public interface FollowRepository extends JpaRepository<Follow, Long> {
     Optional<Follow> findByUsernameAndMangaSlug(String username, String mangaSlug);
     boolean existsByUsernameAndMangaSlug(String username, String mangaSlug);
     void deleteByUsernameAndMangaSlug(String username, String mangaSlug);
+    void deleteAllByUsername(String username);
 }

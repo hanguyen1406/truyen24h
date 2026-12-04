@@ -1,4 +1,4 @@
-import useSWR from "swr/immutable";
+import useSWR from "swr";
 import { useEffect, useState } from "react";
 
 import { MangadexApi } from "@/api";
