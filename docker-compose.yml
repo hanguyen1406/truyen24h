@@ -110,13 +110,11 @@ services:
       context: .
       dockerfile: frontend/Dockerfile
       args:
-        BACKEND_URL: ${BACKEND_INTERNAL_URL:-http://backend:8080}
         NEXT_PUBLIC_BACKEND_URL: ${NEXT_PUBLIC_BACKEND_URL:-http://localhost:8080}
         VM_SIGNATURE_SALT: ${VM_SIGNATURE_SALT:?Set VM_SIGNATURE_SALT in .env}
     container_name: truyen24h_frontend
     restart: always
     environment:
-      BACKEND_URL: http://backend:8080
       BACKEND_INTERNAL_URL: http://backend:8080
       NEXT_PUBLIC_BACKEND_URL: ${NEXT_PUBLIC_BACKEND_URL:-http://localhost:8080}
     ports:

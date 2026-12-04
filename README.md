@@ -53,6 +53,14 @@ MinIO dùng image `cgr.dev/chainguard/minio`; service khởi tạo quyền volum
 
 Các volume PostgreSQL và MinIO được giữ lại khi dừng stack bằng `docker compose down`.
 
+## Kết nối frontend với backend
+
+Các API Truyen24h chạy từ trình duyệt được gọi trực tiếp tới `NEXT_PUBLIC_BACKEND_URL`, mặc định là `http://localhost:8080`; frontend không còn proxy các request này qua Next.js. Khi deploy, đặt biến này thành origin API mà trình duyệt người dùng truy cập được (không dùng hostname nội bộ Docker như `http://backend:8080`) rồi build lại frontend.
+
+Backend chỉ chấp nhận các origin được liệt kê trong `CORS_ALLOWED_ORIGINS`. Đặt biến này thành origin frontend, ví dụ `https://truyen.example.com`; có thể liệt kê nhiều origin, phân cách bằng dấu phẩy. Khi chạy local, giá trị mẫu `http://localhost:3000` đã phù hợp.
+
+Các request phát sinh trong quá trình server-side rendering vẫn dùng `BACKEND_INTERNAL_URL` trong Docker để kết nối nội bộ. Những request tới MangaDex/Kitsu không bị thay đổi.
+
 ## Kiểm thử và build
 
 ```powershell

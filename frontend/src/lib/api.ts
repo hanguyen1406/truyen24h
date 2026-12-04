@@ -14,11 +14,7 @@ import {
 import { axios } from "@/api/core/axios";
 import { Constants } from "@/constants";
 import { getAccessToken } from "@/lib/auth";
-
-const API_BASE =
-  typeof window !== "undefined"
-    ? ""
-    : process.env.BACKEND_INTERNAL_URL || "http://localhost:8080";
+import { getBackendBaseUrl } from "@/lib/backend-url.mjs";
 
 export class ReaderError extends Error {
   readonly code: ReaderErrorCode;
@@ -37,13 +33,13 @@ export function isReaderChapterId(chapterId: string | null): chapterId is string
 }
 
 export async function fetchAllMangas(): Promise<MangaDto[]> {
-  const res = await fetch(`${API_BASE}/api/manga`, { cache: "no-store" });
+  const res = await fetch(`${getBackendBaseUrl()}/api/manga`, { cache: "no-store" });
   if (!res.ok) throw new Error("Failed to fetch mangas");
   return res.json();
 }
 
 export async function fetchFeaturedMangas(): Promise<MangaDto[]> {
-  const res = await fetch(`${API_BASE}/api/manga/featured`, {
+  const res = await fetch(`${getBackendBaseUrl()}/api/manga/featured`, {
     cache: "no-store",
   });
   if (!res.ok) throw new Error("Failed to fetch featured mangas");
@@ -51,13 +47,13 @@ export async function fetchFeaturedMangas(): Promise<MangaDto[]> {
 }
 
 export async function fetchLatestMangas(): Promise<MangaDto[]> {
-  const res = await fetch(`${API_BASE}/api/manga/latest`, { cache: "no-store" });
+  const res = await fetch(`${getBackendBaseUrl()}/api/manga/latest`, { cache: "no-store" });
   if (!res.ok) throw new Error("Failed to fetch latest mangas");
   return res.json();
 }
 
 export async function fetchMangaBySlug(slug: string): Promise<MangaDto> {
-  const res = await fetch(`${API_BASE}/api/manga/${slug}`, { cache: "no-store" });
+  const res = await fetch(`${getBackendBaseUrl()}/api/manga/${slug}`, { cache: "no-store" });
   if (!res.ok) throw new Error("Failed to fetch manga detail");
   return res.json();
 }
@@ -391,7 +387,7 @@ async function downloadEncryptedChapter(
 ): Promise<ArrayBuffer> {
   let currentUrl: URL;
   try {
-    currentUrl = new URL(downloadUrl, window.location.origin);
+    currentUrl = new URL(downloadUrl, getBackendBaseUrl());
     if (!['http:', 'https:'].includes(currentUrl.protocol) || currentUrl.username || currentUrl.password) {
       throw new Error("Unsafe download URL");
     }

@@ -4,6 +4,7 @@
 
 import { AxiosRequestConfig } from "axios";
 import { Constants } from "@/constants";
+import { getBackendBaseUrl } from "@/lib/backend-url.mjs";
 
 import { AuthenticationToken } from "./authentication";
 import { ErrorResponse } from "../../types/mangadex";
@@ -88,17 +89,17 @@ export const buildQueryStringFromOptions = function (options?: {
   return query ? `?${query}` : "";
 };
 
-const BACKEND_INTERNAL = typeof window !== 'undefined' ? '' : (process.env.BACKEND_INTERNAL_URL || 'http://localhost:8080');
-
 function createBackendUrl(path: string) {
-  const base = typeof window === "undefined" ? BACKEND_INTERNAL : window.location.origin;
-  return new URL(path, base);
+  return new URL(path, `${getBackendBaseUrl()}/`);
 }
 
 async function fetchBackendJson(path: string): Promise<any> {
+  const requestUrl = new URL(path, `${getBackendBaseUrl()}/`);
   let res: Response;
   try {
-    res = await fetch(`${BACKEND_INTERNAL}${path}`, { cache: "no-store" });
+    res = await fetch(requestUrl, {
+      cache: "no-store",
+    });
   } catch {
     throw new MangaDexError({ message: "Không thể kết nối máy chủ nội dung" });
   }
