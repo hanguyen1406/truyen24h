@@ -106,3 +106,5 @@ Thumbs.db
 # Antigravity IDE / Gemini local cache
 .gemini/
 .agents/
+.tools/
+.env
