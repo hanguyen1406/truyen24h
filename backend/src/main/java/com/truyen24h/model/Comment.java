@@ -1,11 +1,18 @@
 package com.truyen24h.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
+
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "comments")
+@Table(name = "comments", indexes = {
+        @Index(name = "idx_comments_type_type_id", columnList = "type, type_id"),
+        @Index(name = "idx_comments_manga_id", columnList = "manga_id"),
+        @Index(name = "idx_comments_chapter_id", columnList = "chapter_id"),
+        @Index(name = "idx_comments_status", columnList = "status")
+})
 @Getter
 @Setter
 @NoArgsConstructor
@@ -17,22 +24,53 @@ public class Comment {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id")
+    @JsonIgnore
+    private User user;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "manga_id")
+    @JsonIgnore
+    private Manga manga;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "chapter_id")
+    @JsonIgnore
+    private Chapter chapter;
+
+    @Column(name = "parent_id")
+    private Long parentId;
+
+    @Column(nullable = false, length = 30)
     private String type; // "chapter" or "series"
 
-    @Column(nullable = false)
-    private String typeId; // chapterId or mangaId
+    @Column(name = "type_id", nullable = false)
+    private String typeId; // chapterId or mangaId/slug
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 50)
     private String username;
 
     @Column(columnDefinition = "TEXT", nullable = false)
     private String content;
 
+    @Column(nullable = false, length = 20)
+    @Builder.Default
+    private String status = "VISIBLE"; // VISIBLE, HIDDEN, DELETED
+
     @Builder.Default
     private Integer likes = 0;
 
-    @Column(nullable = false, updatable = false)
+    @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();
+
+    @Column(name = "updated_at", nullable = false)
+    @Builder.Default
+    private LocalDateTime updatedAt = LocalDateTime.now();
+
+    @PreUpdate
+    public void onUpdate() {
+        this.updatedAt = LocalDateTime.now();
+    }
 }

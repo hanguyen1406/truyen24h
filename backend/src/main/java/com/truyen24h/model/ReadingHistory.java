@@ -1,11 +1,19 @@
 package com.truyen24h.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
+
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "reading_histories")
+@Table(name = "reading_histories", uniqueConstraints = {
+        @UniqueConstraint(name = "uk_reading_histories_user_slug", columnNames = {"username", "manga_slug"})
+}, indexes = {
+        @Index(name = "idx_reading_histories_user_id", columnList = "user_id"),
+        @Index(name = "idx_reading_histories_manga_id", columnList = "manga_id"),
+        @Index(name = "idx_reading_histories_chapter_id", columnList = "chapter_id_ref")
+})
 @Getter
 @Setter
 @NoArgsConstructor
@@ -17,23 +25,59 @@ public class ReadingHistory {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id")
+    @JsonIgnore
+    private User user;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "manga_id")
+    @JsonIgnore
+    private Manga manga;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "chapter_id_ref")
+    @JsonIgnore
+    private Chapter chapter;
+
+    @Column(nullable = false, length = 50)
     private String username;
 
-    @Column(nullable = false)
+    @Column(name = "manga_slug", nullable = false)
     private String mangaSlug;
 
+    @Column(name = "manga_title")
     private String mangaTitle;
+
+    @Column(name = "cover_url", length = 500)
     private String coverUrl;
+
+    @Column(name = "chapter_id")
     private String chapterId;
+
+    @Column(name = "chapter_title")
     private String chapterTitle;
 
-    @Column(nullable = false)
+    @Column(name = "scroll_offset")
+    @Builder.Default
+    private Integer scrollOffset = 0;
+
+    @Column(name = "progress_percent")
+    @Builder.Default
+    private Double progressPercent = 0.0;
+
+    @Column(name = "last_read_at", nullable = false)
+    @Builder.Default
+    private LocalDateTime lastReadAt = LocalDateTime.now();
+
+    @Column(name = "updated_at", nullable = false)
     @Builder.Default
     private LocalDateTime updatedAt = LocalDateTime.now();
 
     @PreUpdate
     public void onUpdate() {
-        this.updatedAt = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now();
+        this.updatedAt = now;
+        this.lastReadAt = now;
     }
 }

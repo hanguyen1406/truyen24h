@@ -1,12 +1,17 @@
 package com.truyen24h.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
+
 import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "follows", uniqueConstraints = {
-    @UniqueConstraint(columnNames = {"username", "mangaSlug"})
+        @UniqueConstraint(name = "uk_follows_username_slug", columnNames = {"username", "manga_slug"})
+}, indexes = {
+        @Index(name = "idx_follows_user_id", columnList = "user_id"),
+        @Index(name = "idx_follows_manga_id", columnList = "manga_id")
 })
 @Getter
 @Setter
@@ -19,16 +24,29 @@ public class Follow {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id")
+    @JsonIgnore
+    private User user;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "manga_id")
+    @JsonIgnore
+    private Manga manga;
+
+    @Column(nullable = false, length = 50)
     private String username;
 
-    @Column(nullable = false)
+    @Column(name = "manga_slug", nullable = false)
     private String mangaSlug;
 
+    @Column(name = "manga_title")
     private String mangaTitle;
+
+    @Column(name = "cover_url", length = 500)
     private String coverUrl;
 
-    @Column(nullable = false, updatable = false)
+    @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();
 }

@@ -3,12 +3,18 @@ package com.truyen24h.model;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
+
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
 @Entity
-@Table(name = "chapters")
+@Table(name = "chapters", uniqueConstraints = {
+        @UniqueConstraint(name = "uk_chapters_manga_number", columnNames = {"manga_id", "chapter_number"})
+}, indexes = {
+        @Index(name = "idx_chapters_manga_id", columnList = "manga_id"),
+        @Index(name = "idx_chapters_status", columnList = "status")
+})
 @Getter
 @Setter
 @NoArgsConstructor
@@ -25,7 +31,7 @@ public class Chapter {
     @JsonIgnore
     private Manga manga;
 
-    @Column(nullable = false)
+    @Column(name = "chapter_number", nullable = false)
     private Double chapterNumber;
 
     private String title;
@@ -33,9 +39,55 @@ public class Chapter {
     @Column(nullable = false)
     private String slug;
 
-    // Secret PRNG Seed for 2D Permutation Matrix Generation for this chapter
-    @Column(nullable = false)
+    @Column(nullable = false, length = 20)
+    @Builder.Default
+    private String status = "PUBLISHED"; // DRAFT, PUBLISHED, HIDDEN
+
+    // Secret PRNG Seed for 2D Permutation Matrix Generation (for image-based chapters)
+    @Column(name = "matrix_seed")
+    @JsonIgnore
     private Long matrixSeed;
+
+    // MinIO / object storage metadata for encrypted chapter ciphertext (never store plaintext)
+    @Column(name = "object_key", length = 500)
+    private String objectKey;
+
+    @Column(name = "storage_bucket", length = 100)
+    private String storageBucket;
+
+    @Column(name = "crypto_version")
+    @Builder.Default
+    private Integer cryptoVersion = 1;
+
+    @Column(name = "crypto_algorithm", length = 64)
+    private String cryptoAlgorithm;
+
+    @Column(name = "block_size")
+    private Integer blockSize;
+
+    @Column(name = "rounds")
+    @Builder.Default
+    private Integer rounds = 4;
+
+    @Column(name = "original_size")
+    private Long originalSize;
+
+    @Column(name = "ciphertext_size")
+    private Long ciphertextSize;
+
+    @Column(name = "nonce", length = 128)
+    private String nonce;
+
+    @Column(name = "encryption_generation", nullable = false)
+    @Builder.Default
+    private Integer encryptionGeneration = 1;
+
+    @Column(name = "checksum_sha256", length = 64)
+    private String checksumSha256;
+
+    @Column(name = "view_count", nullable = false)
+    @Builder.Default
+    private Long viewCount = 0L;
 
     @Builder.Default
     private Integer totalPages = 0;
@@ -45,7 +97,19 @@ public class Chapter {
     @Builder.Default
     private List<ChapterPage> pages = new ArrayList<>();
 
-    @Column(nullable = false, updatable = false)
+    @Column(name = "published_at")
+    private LocalDateTime publishedAt;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();
+
+    @Column(name = "updated_at", nullable = false)
+    @Builder.Default
+    private LocalDateTime updatedAt = LocalDateTime.now();
+
+    @PreUpdate
+    public void onUpdate() {
+        this.updatedAt = LocalDateTime.now();
+    }
 }
