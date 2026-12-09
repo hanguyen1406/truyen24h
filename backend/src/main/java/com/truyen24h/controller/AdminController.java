@@ -10,6 +10,7 @@ import com.truyen24h.model.DeviceFingerprintLog;
 import com.truyen24h.model.Manga;
 import com.truyen24h.model.User;
 import com.truyen24h.repository.AuditLogRepository;
+import com.truyen24h.repository.AuthorRepository;
 import com.truyen24h.repository.BookmarkRepository;
 import com.truyen24h.repository.ChapterRepository;
 import com.truyen24h.repository.CommentRepository;
@@ -17,6 +18,7 @@ import com.truyen24h.repository.DeviceFingerprintLogRepository;
 import com.truyen24h.repository.FollowRepository;
 import com.truyen24h.repository.MangaRepository;
 import com.truyen24h.repository.ReadingHistoryRepository;
+import com.truyen24h.repository.ReadingProgressRepository;
 import com.truyen24h.repository.UserRepository;
 import com.truyen24h.service.AuditService;
 import com.truyen24h.service.CategoryService;
@@ -59,8 +61,10 @@ public class AdminController {
     private final UserRepository userRepository;
     private final CommentRepository commentRepository;
     private final ReadingHistoryRepository readingHistoryRepository;
+    private final ReadingProgressRepository readingProgressRepository;
     private final FollowRepository followRepository;
     private final BookmarkRepository bookmarkRepository;
+    private final AuthorRepository authorRepository;
     private final DeviceFingerprintLogRepository fingerprintLogRepository;
     private final AuditLogRepository auditLogRepository;
     private final MangaService mangaService;
@@ -282,6 +286,7 @@ public class AdminController {
         Chapter chapter = chapterRepository.findById(id).orElse(null);
         if (chapter == null) return ResponseEntity.notFound().build();
         Manga manga = chapter.getManga();
+        readingProgressRepository.deleteAllByChapterId(id);
         storageService.deleteFileAfterCommit(chapter.getCiphertextPath());
         chapterRepository.delete(chapter);
         manga.setUpdatedAt(LocalDateTime.now());
@@ -353,6 +358,7 @@ public class AdminController {
                 && activeAdmins.size() <= 1) {
             return badRequest("Không thể xóa quản trị viên đang hoạt động cuối cùng");
         }
+        readingProgressRepository.deleteAllByUserId(user.getId());
         readingHistoryRepository.deleteAllByUsername(user.getUsername());
         bookmarkRepository.deleteAllByUsername(user.getUsername());
         followRepository.deleteAllByUsername(user.getUsername());
@@ -361,6 +367,15 @@ public class AdminController {
         for (Manga manga : mangaRepository.findByOwnerIdOrderByUpdatedAtDesc(user.getId())) {
             deleteMangaContent(manga);
         }
+        authorRepository.findByUserId(user.getId()).ifPresent(author -> {
+            mangaRepository.findAll().stream()
+                    .filter(m -> m.getAuthorProfile() != null && author.getId().equals(m.getAuthorProfile().getId()))
+                    .forEach(m -> {
+                        m.setAuthorProfile(null);
+                        mangaRepository.save(m);
+                    });
+            authorRepository.delete(author);
+        });
         userRepository.delete(user);
         auditService.record("USER_DELETE", "USER", id.toString(), Map.of("username", user.getUsername()));
         return ResponseEntity.ok(Map.of("success", true, "message", "Đã xóa người dùng và dữ liệu phụ thuộc"));
@@ -445,6 +460,7 @@ public class AdminController {
     }
 
     private void deleteMangaContent(Manga manga) {
+        readingProgressRepository.deleteAllByMangaId(manga.getId());
         commentRepository.deleteAllByTypeAndTypeId("series", manga.getSlug());
         for (Chapter chapter : manga.getChapters()) {
             commentRepository.deleteAllByTypeAndTypeId("chapter", chapter.getId().toString());

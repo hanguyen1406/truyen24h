@@ -9,6 +9,7 @@ import com.truyen24h.model.User;
 import com.truyen24h.repository.ChapterRepository;
 import com.truyen24h.repository.CommentRepository;
 import com.truyen24h.repository.MangaRepository;
+import com.truyen24h.repository.ReadingProgressRepository;
 import com.truyen24h.service.CategoryService;
 import com.truyen24h.service.ContentProtectionService;
 import com.truyen24h.service.MangaService;
@@ -48,6 +49,7 @@ public class AuthorController {
     private final MangaRepository mangaRepository;
     private final ChapterRepository chapterRepository;
     private final CommentRepository commentRepository;
+    private final ReadingProgressRepository readingProgressRepository;
     private final MangaService mangaService;
     private final CategoryService categoryService;
     private final ContentProtectionService contentProtectionService;
@@ -149,6 +151,7 @@ public class AuthorController {
         User user = (User) authentication.getPrincipal();
         Manga manga = getOwnedManga(id, user).orElse(null);
         if (manga == null) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        readingProgressRepository.deleteAllByMangaId(manga.getId());
         commentRepository.deleteAllByTypeAndTypeId("series", manga.getSlug());
         for (Chapter chapter : manga.getChapters()) {
             commentRepository.deleteAllByTypeAndTypeId("chapter", chapter.getId().toString());
@@ -266,6 +269,7 @@ public class AuthorController {
         User user = (User) authentication.getPrincipal();
         Chapter chapter = getPreviewableChapter(id, user).orElse(null);
         if (chapter == null) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        readingProgressRepository.deleteAllByChapterId(id);
         if (chapter.getCiphertextPath() != null) {
             storageService.deleteFileAfterCommit(chapter.getCiphertextPath());
         }
