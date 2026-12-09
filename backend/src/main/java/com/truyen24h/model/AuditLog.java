@@ -8,6 +8,7 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "audit_logs", indexes = {
+        @Index(name = "idx_audit_logs_action", columnList = "action"),
         @Index(name = "idx_audit_logs_event_type", columnList = "event_type"),
         @Index(name = "idx_audit_logs_user_id", columnList = "user_id"),
         @Index(name = "idx_audit_logs_created_at", columnList = "created_at")
@@ -23,12 +24,33 @@ public class AuditLog {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "user_id")
+    private Long userId;
+
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_id")
+    @JoinColumn(name = "user_id", insertable = false, updatable = false,
+            foreignKey = @ForeignKey(ConstraintMode.NO_CONSTRAINT))
     @JsonIgnore
     private User user;
 
-    @Column(name = "event_type", nullable = false, length = 64)
+    private String username;
+
+    @Column(nullable = false, length = 64)
+    private String action;
+
+    @Column(name = "target_type", nullable = false, length = 64)
+    private String targetType;
+
+    @Column(name = "target_id", length = 128)
+    private String targetId;
+
+    @Column(columnDefinition = "TEXT")
+    private String details;
+
+    @Column(name = "ip_address", length = 64)
+    private String ipAddress;
+
+    @Column(name = "event_type", length = 64)
     private String eventType;
 
     @Column(name = "resource_type", length = 64)
@@ -49,4 +71,12 @@ public class AuditLog {
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();
+
+    @PrePersist
+    public void onCreate() {
+        if (this.eventType == null) this.eventType = this.action;
+        if (this.resourceType == null) this.resourceType = this.targetType;
+        if (this.resourceId == null) this.resourceId = this.targetId;
+        if (this.metadata == null) this.metadata = this.details;
+    }
 }

@@ -8,6 +8,7 @@
     "devfast": "next dev --turbo",
     "build": "next build",
     "start": "next start",
+    "test": "node --test tests",
     "format": "prettier --write .",
     "lint:fix": "eslint --fix .",
     "prepare": "npx husky"
@@ -61,6 +62,7 @@
     "react-turnstile": "^1.1.4",
     "rehype-highlight": "^7.0.1",
     "rehype-raw": "^7.0.0",
+    "rehype-sanitize": "^6.0.0",
     "remark-gfm": "^4.0.0",
     "swiper": "^11.1.14",
     "swr": "^2.2.5",

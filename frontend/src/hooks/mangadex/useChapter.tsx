@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import useSWR from "swr/immutable";
+import useSWR from "swr";
 
 import { MangadexApi } from "@/api";
 import { Chapter, ExtendChapter } from "@/types/mangadex";

@@ -53,7 +53,9 @@ export default function UserDashboardLayoutView({
                       />
                     </div>
                     <div className="mt-4">
-                      <h5 className="text-xs font-semibold">{user?.name}</h5>
+                      <h5 className="text-xs font-semibold">
+                        {user?.displayName}
+                      </h5>
                       <p className="text-slate-400">{user?.email}</p>
                     </div>
                   </div>

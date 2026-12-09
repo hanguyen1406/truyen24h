@@ -8,7 +8,7 @@ import { Button } from "./Button";
 
 export default function VerifyMailAlert() {
   const { user } = useAuth();
-  if (!user || user.email_verified_at) return null;
+  if (!user || user.email_verified_at !== null) return null;
   return (
     <div className="container my-2">
       <Alert

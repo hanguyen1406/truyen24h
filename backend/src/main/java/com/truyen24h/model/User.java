@@ -45,15 +45,15 @@ public class User {
 
     @Column(nullable = false, length = 30)
     @Builder.Default
-    private String role = "ROLE_READER"; // ROLE_READER, ROLE_AUTHOR, ROLE_ADMIN (legacy: ROLE_USER)
+    private String role = "ROLE_READER"; // ROLE_READER, ROLE_AUTHOR, ROLE_ADMIN
 
     @Column(nullable = false, length = 20)
     @Builder.Default
     private String status = "ACTIVE"; // ACTIVE, LOCKED, PENDING
 
-    @Column(name = "auth_version", nullable = false)
+    @Column(name = "auth_version", nullable = false, columnDefinition = "integer default 0")
     @Builder.Default
-    private Integer authVersion = 1;
+    private Integer authVersion = 0;
 
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(

@@ -26,6 +26,7 @@ export interface MangaDto {
   rating: number;
   totalChapters: number;
   chapters?: ChapterDto[];
+  createdAt?: string;
   updatedAt?: string;
 }
 

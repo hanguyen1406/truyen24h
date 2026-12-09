@@ -33,7 +33,9 @@ export default function UserProfileView() {
                 Tài khoản tạo lúc :
               </h6>
               <span className="text-slate-400">
-                {new Date(user.created_at).toLocaleString()}
+                {user.created_at
+                  ? new Date(user.created_at).toLocaleString("vi-VN")
+                  : "Chưa cập nhật"}
               </span>
             </div>
           </div>

@@ -4,12 +4,16 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "react-toastify";
 import Link from "next/link";
 import { useRouter } from "nextjs-toploader/app";
-import { FaExclamationTriangle, FaExternalLinkAlt } from "react-icons/fa";
+import useSWR, { mutate as mutateGlobal } from "swr";
+import { FaBookmark, FaExclamationTriangle, FaExternalLinkAlt } from "react-icons/fa";
 
 import { useMangadex } from "@/contexts/mangadex";
 import { AppApi, MangadexApi } from "@/api";
 import Iconify from "@/components/iconify";
 import { useSeriesInfo } from "@/hooks/core";
+import { useAuth } from "@/hooks/useAuth";
+import { addBookmark, getBookmarks, removeBookmark } from "@/api/core/user";
+import { BookmarksResponse } from "@/types";
 import { Utils } from "@/utils";
 import ChapterList from "./chapter-list";
 import { Constants } from "@/constants";
@@ -38,6 +42,16 @@ export default function Manga({
   const { filteredLanguages, filteredContent } = useSettingsContext();
   const manga = mangas[mangaId] || prefetchedManga;
   const { data: seriesInfo, mutate } = useSeriesInfo(mangaId);
+  const { user, isAuthenticated } = useAuth();
+  const [bookmarkPending, setBookmarkPending] = useState(false);
+  const { data: bookmarks, mutate: mutateBookmarks } = useSWR<BookmarksResponse>(
+    isAuthenticated && user ? ["truyen24h-bookmarks", user.id] : null,
+    getBookmarks,
+  );
+  const isBookmarked =
+    seriesInfo?.bookmarked ??
+    bookmarks?.data.some((item) => item.series_uuid === mangaId) ??
+    false;
   const title = Utils.Mangadex.getMangaTitle(manga);
   const altTitles = Utils.Mangadex.getMangaAltTitles(manga);
   const url = Constants.Routes.nettrom.manga(mangaId);
@@ -78,6 +92,39 @@ export default function Manga({
       toast("Đã có lỗi xảy ra");
     }
   }, [mutate, mangaId]);
+
+  const toggleBookmark = useCallback(async () => {
+    if (!isAuthenticated) {
+      handleLogin();
+      return;
+    }
+    setBookmarkPending(true);
+    const wasBookmarked = isBookmarked;
+    try {
+      if (wasBookmarked) {
+        await removeBookmark(mangaId);
+      } else {
+        await addBookmark(mangaId);
+      }
+      await mutate(
+        (current) => current ? { ...current, bookmarked: !wasBookmarked } : current,
+        { revalidate: false },
+      );
+      await Promise.all([
+        mutateBookmarks(),
+        mutateGlobal(
+          (key) => Array.isArray(key) && key[0] === "followed-manga" && key[1] === mangaId,
+          undefined,
+          { revalidate: true },
+        ).catch(() => undefined),
+      ]);
+      toast(wasBookmarked ? "Đã xóa khỏi Yêu thích" : "Đã thêm vào Yêu thích");
+    } catch {
+      toast("Không thể cập nhật Yêu thích. Vui lòng thử lại.");
+    } finally {
+      setBookmarkPending(false);
+    }
+  }, [handleLogin, isAuthenticated, isBookmarked, mangaId, mutate, mutateBookmarks]);
 
   useEffect(() => {
     updateMangas({
@@ -179,6 +226,31 @@ export default function Manga({
                       Đăng nhập để theo dõi
                     </Button>
                   ))}
+                <Button
+                  className={`w-full sm:w-auto ${
+                    isBookmarked
+                      ? "border-primary text-primary hover:bg-primary/10 hover:text-primary"
+                      : ""
+                  }`}
+                  icon={<FaBookmark />}
+                  variant="outline"
+                  onClick={() => void toggleBookmark()}
+                  disabled={bookmarkPending}
+                >
+                  {bookmarkPending
+                    ? "Đang xử lý..."
+                    : isAuthenticated
+                      ? isBookmarked
+                        ? "Bỏ Yêu thích"
+                        : "Yêu thích"
+                      : "Đăng nhập để lưu Yêu thích"}
+                </Button>
+                <Link
+                  href={Constants.Routes.nettrom.bookmarks}
+                  className="text-center text-sm font-medium text-web-title transition hover:text-web-titleLighter"
+                >
+                  Xem thư viện Yêu thích
+                </Link>
               </div>
             </div>
 
@@ -310,7 +382,7 @@ export default function Manga({
                   {manga?.attributes.tags.map((tag) => (
                     <Link
                       key={tag.id}
-                      href={`${Constants.Routes.nettrom.search}?includedTags=${tag.id}`}
+                      href={`${Constants.Routes.nettrom.search}?genre=${encodeURIComponent(tag.attributes.name.en)}#results`}
                       className="rounded-lg bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/20 hover:text-primary"
                     >
                       {tag.attributes.name.en}

@@ -9,6 +9,12 @@ import java.util.Optional;
 
 @Repository
 public interface BookmarkRepository extends JpaRepository<Bookmark, Long> {
+    List<Bookmark> findByUsernameOrderByCreatedAtDesc(String username);
+    Optional<Bookmark> findByUsernameAndMangaSlug(String username, String mangaSlug);
+    boolean existsByUsernameAndMangaSlug(String username, String mangaSlug);
+    void deleteByUsernameAndMangaSlug(String username, String mangaSlug);
+    void deleteAllByUsername(String username);
+
     List<Bookmark> findByUserIdOrderByCreatedAtDesc(Long userId);
     Optional<Bookmark> findByUserIdAndMangaId(Long userId, Long mangaId);
     boolean existsByUserIdAndMangaId(Long userId, Long mangaId);

@@ -6,9 +6,11 @@ import lombok.*;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Entity
 @Table(name = "mangas", indexes = {
@@ -58,7 +60,7 @@ public class Manga {
     @Builder.Default
     private String status = "ONGOING"; // ONGOING, COMPLETED, HIATUS
 
-    @Column(nullable = false, length = 20)
+    @Column(nullable = false, columnDefinition = "varchar(255) not null default 'PUBLISHED'")
     @Builder.Default
     private String visibility = "PUBLISHED"; // DRAFT, PUBLISHED, HIDDEN, REJECTED
 
@@ -74,6 +76,10 @@ public class Manga {
     @JsonIgnore
     @Builder.Default
     private Set<Genre> genreList = new HashSet<>();
+
+    @OneToMany(mappedBy = "manga", cascade = CascadeType.ALL, orphanRemoval = true)
+    @Builder.Default
+    private List<MangaCategory> categoryLinks = new ArrayList<>();
 
     @Builder.Default
     private Long views = 0L;
@@ -96,6 +102,24 @@ public class Manga {
     @Column(name = "updated_at", nullable = false)
     @Builder.Default
     private LocalDateTime updatedAt = LocalDateTime.now();
+
+    public void replaceCategories(Collection<Category> categories) {
+        Set<Long> existingIds = categoryLinks.stream()
+                .map(link -> link.getCategory().getId())
+                .collect(Collectors.toSet());
+        Set<Long> requestedIds = categories.stream()
+                .map(Category::getId)
+                .collect(Collectors.toSet());
+        categoryLinks.removeIf(link -> !requestedIds.contains(link.getCategory().getId()));
+        for (Category category : categories) {
+            if (!existingIds.contains(category.getId())) {
+                categoryLinks.add(MangaCategory.builder()
+                        .manga(this)
+                        .category(category)
+                        .build());
+            }
+        }
+    }
 
     @PreUpdate
     public void onUpdate() {

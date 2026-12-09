@@ -24,29 +24,34 @@ public class Comment {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "user_id")
+    private Long userId;
+
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_id")
+    @JoinColumn(name = "user_id", insertable = false, updatable = false,
+            foreignKey = @ForeignKey(ConstraintMode.NO_CONSTRAINT))
     @JsonIgnore
     private User user;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "manga_id")
+    @JoinColumn(name = "manga_id", foreignKey = @ForeignKey(ConstraintMode.NO_CONSTRAINT))
     @JsonIgnore
     private Manga manga;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "chapter_id")
+    @JoinColumn(name = "chapter_id", foreignKey = @ForeignKey(ConstraintMode.NO_CONSTRAINT))
     @JsonIgnore
     private Chapter chapter;
 
     @Column(name = "parent_id")
-    private Long parentId;
+    @Builder.Default
+    private Long parentId = 0L;
 
     @Column(nullable = false, length = 30)
     private String type; // "chapter" or "series"
 
     @Column(name = "type_id", nullable = false)
-    private String typeId; // chapterId or mangaId/slug
+    private String typeId; // chapterId or mangaSlug
 
     @Column(nullable = false, length = 50)
     private String username;

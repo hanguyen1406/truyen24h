@@ -59,16 +59,18 @@ export const getCommentList = async (params: {
       type: params.type,
       type_id: params.typeId,
       page: params.page || 1,
+      limit: params.limit || 10,
     },
   });
   return data;
 };
 
-export const getCommentReplyList = async (params: { lastId: number }) => {
+export const getCommentReplyList = async (params: { parentId: number; lastId?: number }) => {
   const { data } = await axios<CommentRepliesResponse>({
     url: "/api/comment/fetch-reply",
     data: {
-      last_id: params.lastId,
+      parent_id: params.parentId,
+      last_id: params.lastId || 0,
     },
     method: "POST",
   });

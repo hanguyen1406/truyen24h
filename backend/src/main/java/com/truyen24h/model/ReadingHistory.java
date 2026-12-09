@@ -26,17 +26,17 @@ public class ReadingHistory {
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_id")
+    @JoinColumn(name = "user_id", foreignKey = @ForeignKey(ConstraintMode.NO_CONSTRAINT))
     @JsonIgnore
     private User user;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "manga_id")
+    @JoinColumn(name = "manga_id", foreignKey = @ForeignKey(ConstraintMode.NO_CONSTRAINT))
     @JsonIgnore
     private Manga manga;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "chapter_id_ref")
+    @JoinColumn(name = "chapter_id_ref", foreignKey = @ForeignKey(ConstraintMode.NO_CONSTRAINT))
     @JsonIgnore
     private Chapter chapter;
 
@@ -58,13 +58,17 @@ public class ReadingHistory {
     @Column(name = "chapter_title")
     private String chapterTitle;
 
-    @Column(name = "scroll_offset")
-    @Builder.Default
-    private Integer scrollOffset = 0;
-
     @Column(name = "progress_percent")
     @Builder.Default
     private Double progressPercent = 0.0;
+
+    @Column(name = "scroll_position")
+    @Builder.Default
+    private Integer scrollPosition = 0;
+
+    @Column(name = "scroll_offset")
+    @Builder.Default
+    private Integer scrollOffset = 0;
 
     @Column(name = "last_read_at", nullable = false)
     @Builder.Default
@@ -79,5 +83,8 @@ public class ReadingHistory {
         LocalDateTime now = LocalDateTime.now();
         this.updatedAt = now;
         this.lastReadAt = now;
+        if (this.scrollPosition != null) {
+            this.scrollOffset = this.scrollPosition;
+        }
     }
 }

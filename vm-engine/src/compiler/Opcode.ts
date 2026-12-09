@@ -172,3 +172,9 @@ export function allVariants(): number[] {
 }
 
 export type Opcode = number;
+
+export const SEGMENT_COUNT = 7;
+
+export function segmentOpcodeMask(segment: number): number {
+  return (((segment % SEGMENT_COUNT) + 1) * 0x57 + 0x23) & 0xff;
+}

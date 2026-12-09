@@ -11,6 +11,7 @@ import {
   FaGithub,
   FaHistory,
   FaHome,
+  FaLock,
   FaPencilAlt,
   FaSignOutAlt,
   FaUser,
@@ -154,10 +155,10 @@ export default function Header() {
 }
 
 function AuthDropdown({ desktop }: { desktop?: boolean }) {
-  const { user, logout } = useAuth();
+  const { user, loading, logout, isAdmin, isAuthor } = useAuth();
   const { onToggleDrawer } = useSettingsContext();
 
-  if (user === undefined)
+  if (loading)
     return (
       <div className={desktop ? "hidden md:flex" : "flex"}>
         <Skeleton className="h-9 w-[120px] rounded-md" />
@@ -171,7 +172,7 @@ function AuthDropdown({ desktop }: { desktop?: boolean }) {
           <button className="flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium text-neutral-300 outline-none transition-colors hover:bg-neutral-800 hover:text-white">
             <FaUser className="min-w-4" />
             <span className="max-w-[120px] truncate">
-              {user?.name || "Tài khoản"}
+              {user?.displayName || user?.username || "Tài khoản"}
             </span>
             <FaCaretDown className="opacity-50" />
           </button>
@@ -197,6 +198,39 @@ function AuthDropdown({ desktop }: { desktop?: boolean }) {
                   Truyện theo dõi
                 </Link>
               </DropdownMenuItem>
+              {isAdmin && (
+                <>
+                  <DropdownMenuItem asChild>
+                    <Link
+                      className={menuItemClassName}
+                      href={Constants.Routes.admin}
+                    >
+                      <FaCog />
+                      Quản trị
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <Link
+                      className={menuItemClassName}
+                      href={Constants.Routes.security}
+                    >
+                      <FaLock />
+                      Bảo mật & VM
+                    </Link>
+                  </DropdownMenuItem>
+                </>
+              )}
+              {isAuthor && (
+                <DropdownMenuItem asChild>
+                  <Link
+                    className={menuItemClassName}
+                    href={Constants.Routes.author}
+                  >
+                    <FaPencilAlt />
+                    Khu vực tác giả
+                  </Link>
+                </DropdownMenuItem>
+              )}
               <DropdownMenuSeparator />
             </>
           ) : (

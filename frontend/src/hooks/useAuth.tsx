@@ -1,122 +1,199 @@
-import useSWR from "swr";
-import { useCallback, useEffect } from "react";
-import { toast } from "react-toastify";
+import { isAxiosError } from "axios";
 import { useRouter } from "nextjs-toploader/app";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import useSWR, { mutate as mutateGlobal } from "swr";
+import { toast } from "react-toastify";
 
 import { axios } from "@/api/core";
-import { GetUserResponse } from "@/types";
-import { Constants } from "@/constants";
 import { AppApi } from "@/api";
+import { Constants } from "@/constants";
+import {
+  getAccessToken,
+  setAccessToken,
+  subscribeToAccessTokenChanges,
+  clearAccessToken,
+} from "@/lib/auth";
+import {
+  AuthResponse,
+  AuthUserResponse,
+  GetUserResponse,
+  LoginRequest,
+  RegisterRequest,
+  UserResponse,
+} from "@/types";
 
-import { useCookies } from "./useCookies";
+const USER_CACHE_KEY = "/api/user";
+const getServerToken = () => null;
+
+function userCacheKey(token: string | null) {
+  return token ? ([USER_CACHE_KEY, token] as const) : null;
+}
+
+export type UseAuthOptions = {
+  middleware?: string;
+  redirectIfAuthenticated?: string;
+  redirectIfNotAuthenticated?: string;
+};
 
 export const useAuth = ({
   middleware,
   redirectIfAuthenticated,
   redirectIfNotAuthenticated,
-}: {
-  middleware?: string;
-  redirectIfAuthenticated?: string;
-  redirectIfNotAuthenticated?: string;
-} = {}) => {
+}: UseAuthOptions = {}) => {
   const router = useRouter();
+  const [hasHydrated, setHasHydrated] = useState(false);
+  const token = useSyncExternalStore(
+    subscribeToAccessTokenChanges,
+    getAccessToken,
+    getServerToken,
+  );
 
-  const userIdValues = useCookies<number>("userId", 0, 0, {
-    daysUntilExpiration: 1,
-  });
-
-  const { data: user, mutate } = useSWR("/api/user", async () => {
+  const fetchUser = useCallback(async (): Promise<UserResponse | null> => {
     try {
       const { data } = await axios.get<GetUserResponse>("/api/user");
-      if (data?.user) {
-        userIdValues.setState(data.user.id);
-      } else {
-        userIdValues.resetState();
-      }
-      return data.user;
-    } catch {}
-    userIdValues.resetState();
-    return null;
-  });
+      if (!data) return null;
 
-  const csrf = () => axios.get("/sanctum/csrf-cookie");
-
-  const signup = async ({
-    ...props
-  }: {
-    email: string;
-    password: string;
-    name: string;
-    password_confirmation: string;
-    "cf-turnstile-response": string;
-  }) => {
-    await csrf();
-
-    await axios.post("/register", props);
-
-    await mutate();
-  };
-
-  const login = async ({
-    ...props
-  }: {
-    email: string;
-    password: string;
-    remember: boolean;
-    "cf-turnstile-response": string;
-  }) => {
-    await csrf();
-
-    await axios({
-      method: "POST",
-      url: "/login",
-      data: props,
-    });
-
-    await mutate();
-  };
-
-  const forgotPassword = async (data: {
-    email: string;
-    "cf-turnstile-response": string;
-  }) => {
-    await csrf();
-
-    try {
-      await axios.post("/forgot-password", data);
+      const rawUser = "user" in data ? data.user : data;
+      return rawUser ? normalizeUser(rawUser) : null;
     } catch (error) {
+      if (isAxiosError(error) && error.response?.status === 401) return null;
       throw error;
     }
-  };
+  }, []);
 
-  const resetPassword = async ({
-    ...props
-  }: {
-    email: string;
-    password: string;
-    password_confirmation: string;
-    token: string;
-  }) => {
-    await csrf();
+  const { data, error, isLoading, mutate } = useSWR<UserResponse | null>(
+    userCacheKey(token),
+    fetchUser,
+  );
 
-    await axios.post("/reset-password", { ...props });
+  const user = token ? data : null;
+  const loading = !hasHydrated || (Boolean(token) && isLoading);
+  const isAuthenticated = Boolean(token && user);
 
-    router.push(Constants.Routes.login);
-  };
+  const establishSession = useCallback(async (response: AuthResponse) => {
+    if (!response?.token) {
+      throw new Error("Máy chủ không trả về token đăng nhập");
+    }
 
-  const resendEmailVerification = async (data: {
-    "cf-turnstile-response": string;
-  }) => {
-    await axios.post("/email/verification-notification", data);
-  };
+    const sessionUser = normalizeUser(response.user, {
+      username: response.username,
+      role: response.role,
+    });
+
+    await mutateGlobal(userCacheKey(response.token), sessionUser, {
+      revalidate: false,
+    });
+    await mutateGlobal(
+      (key) =>
+        Array.isArray(key) &&
+        key[0] === USER_CACHE_KEY &&
+        key[1] !== response.token,
+      undefined,
+      { revalidate: false },
+    );
+    await mutateGlobal(
+      (key) => Array.isArray(key) && key[0] === "secure-chapter-reader",
+      undefined,
+      { revalidate: false },
+    );
+    setAccessToken(response.token);
+  }, []);
+
+  const login = useCallback(
+    async ({ username, password }: LoginRequest) => {
+      const { data } = await axios.post<AuthResponse>("/api/auth/login", {
+        username: username.trim(),
+        password,
+      });
+
+      await establishSession(data);
+    },
+    [establishSession],
+  );
+
+  const register = useCallback(
+    async ({ username, password, email, displayName }: RegisterRequest) => {
+      const { data } = await axios.post<AuthResponse>("/api/auth/register", {
+        username: username.trim(),
+        password,
+        email: email?.trim() || undefined,
+        displayName: displayName?.trim() || undefined,
+      });
+
+      await establishSession(data);
+    },
+    [establishSession],
+  );
+
+  // Keep the existing signup name for callers while exposing the backend's
+  // register terminology.
+  const signup = register;
 
   const logout = useCallback(async () => {
-    await axios.post("/logout");
+    let invalidated = true;
+    try {
+      await axios.post("/api/auth/logout");
+    } catch {
+      invalidated = false;
+    }
+    clearAccessToken();
+    await mutateGlobal(
+      (key) => Array.isArray(key) && key[0] === USER_CACHE_KEY,
+      undefined,
+      { revalidate: false },
+    );
+    await mutateGlobal(
+      (key) => Array.isArray(key) && key[0] === "secure-chapter-reader",
+      undefined,
+      { revalidate: false },
+    );
+    toast(
+      invalidated
+        ? "Đăng xuất thành công"
+        : "Đã đăng xuất trên thiết bị; phiên cũ sẽ hết hiệu lực khi hết hạn",
+    );
+  }, []);
 
-    toast("Đăng xuất thành công");
+  const forgotPassword = useCallback(
+    async (data: {
+      email: string;
+      "cf-turnstile-response"?: string;
+    }) => {
+      await axios.post("/api/auth/forgot-password", data);
+    },
+    [],
+  );
 
-    await mutate();
-  }, [mutate]);
+  const resetPassword = useCallback(
+    async ({
+      email,
+      password,
+      password_confirmation,
+      token,
+    }: {
+      email: string;
+      password: string;
+      password_confirmation: string;
+      token: string;
+    }) => {
+      await axios.post("/api/auth/reset-password", {
+        email,
+        password,
+        password_confirmation,
+        token,
+      });
+
+      router.push(Constants.Routes.login);
+    },
+    [router],
+  );
+
+  const resendEmailVerification = useCallback(
+    async (data: { "cf-turnstile-response": string }) => {
+      await axios.post("/api/auth/email/verification-notification", data);
+    },
+    [],
+  );
 
   const changePassword = useCallback(
     async (data: {
@@ -134,33 +211,104 @@ export const useAuth = ({
     [mutate],
   );
 
-  useEffect(() => {
-    if (middleware === "guest" && user) {
-      console.log(
-        middleware,
-        user,
-        redirectIfAuthenticated,
-        redirectIfNotAuthenticated,
+  const hasRole = useCallback(
+    (role: string) => {
+      const targetRole = normalizeRole(role);
+      if (!targetRole || !user) return false;
+
+      return [user.role, ...(user.display_roles || [])].some(
+        (candidate) => normalizeRole(candidate) === targetRole,
       );
-      // debugger;
+    },
+    [user],
+  );
+
+  const isAdmin = hasRole(Constants.Roles.ADMIN);
+  const isAuthor = hasRole(Constants.Roles.AUTHOR);
+  const isReader = hasRole(Constants.Roles.READER);
+  const isUnauthenticated = hasHydrated && !loading && user === null;
+
+  useEffect(() => {
+    setHasHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (middleware === "guest" && isAuthenticated) {
       toast("Đã đăng nhập, chuyển hướng...");
-      router.push(redirectIfAuthenticated || Constants.Routes.nettrom.index);
+      router.push(
+        redirectIfAuthenticated || Constants.Routes.nettrom.index,
+      );
     }
 
-    if (middleware === "auth" && user === null) {
+    if (middleware === "auth" && isUnauthenticated) {
       router.push(redirectIfNotAuthenticated || Constants.Routes.login);
     }
-  }, [!!user, middleware, redirectIfAuthenticated, redirectIfNotAuthenticated]);
+  }, [
+    isAuthenticated,
+    isUnauthenticated,
+    middleware,
+    redirectIfAuthenticated,
+    redirectIfNotAuthenticated,
+    router,
+  ]);
 
   return {
+    token,
     user,
-    signup,
+    loading,
+    isAuthenticated,
+    error,
+    hasRole,
+    isAdmin,
+    isAuthor,
+    isReader,
     login,
+    register,
+    signup,
+    logout,
     forgotPassword,
     resetPassword,
     resendEmailVerification,
-    logout,
     changePassword,
     mutate,
   };
 };
+
+function normalizeRole(role?: string | null): string {
+  if (typeof role !== "string") return "";
+  return role.trim().replace(/^ROLE_/i, "").toLowerCase();
+}
+
+function normalizeUser(
+  rawUser: AuthUserResponse,
+  fallback: { username?: string; role?: string } = {},
+): UserResponse {
+  const role = rawUser.role || fallback.role || "ROLE_READER";
+  const username = rawUser.username || fallback.username || "";
+  const displayRoles = Array.isArray(rawUser.display_roles)
+    ? rawUser.display_roles.filter(
+        (displayRole): displayRole is string =>
+          typeof displayRole === "string",
+      )
+    : [];
+
+  return {
+    id: rawUser.id,
+    username,
+    email: rawUser.email ?? null,
+    displayName:
+      rawUser.displayName ||
+      rawUser.name ||
+      username ||
+      "Người dùng",
+    avatar_path: rawUser.avatar_path || rawUser.avatarUrl || null,
+    role,
+    status: rawUser.status || "ACTIVE",
+    created_at: rawUser.created_at || rawUser.createdAt || "",
+    comment_count: Number(rawUser.comment_count || 0),
+    display_roles: displayRoles.length
+      ? displayRoles
+      : [normalizeRole(role)].filter(Boolean),
+    email_verified_at: rawUser.email_verified_at,
+  };
+}

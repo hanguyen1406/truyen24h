@@ -39,16 +39,27 @@ public class Chapter {
     @Column(nullable = false)
     private String slug;
 
-    @Column(nullable = false, length = 20)
-    @Builder.Default
-    private String status = "PUBLISHED"; // DRAFT, PUBLISHED, HIDDEN
-
     // Secret PRNG Seed for 2D Permutation Matrix Generation (for image-based chapters)
     @Column(name = "matrix_seed")
     @JsonIgnore
     private Long matrixSeed;
 
-    // MinIO / object storage metadata for encrypted chapter ciphertext (never store plaintext)
+    @Column(name = "ciphertext_path", length = 500)
+    private String ciphertextPath;
+
+    @Column(name = "cipher_version", nullable = false)
+    @Builder.Default
+    private Integer cipherVersion = 1;
+
+    @Column(nullable = false, length = 20)
+    @Builder.Default
+    private String status = "DRAFT"; // DRAFT, PUBLISHED, HIDDEN
+
+    @Column(name = "content_length")
+    @Builder.Default
+    private Long contentLength = 0L;
+
+    // Extended object storage & crypto metadata per architecture spec
     @Column(name = "object_key", length = 500)
     private String objectKey;
 
@@ -108,8 +119,24 @@ public class Chapter {
     @Builder.Default
     private LocalDateTime updatedAt = LocalDateTime.now();
 
+    @PrePersist
+    public void syncObjectMetadataOnCreate() {
+        if (this.objectKey == null && this.ciphertextPath != null) {
+            this.objectKey = this.ciphertextPath;
+        }
+        if (this.originalSize == null && this.contentLength != null) {
+            this.originalSize = this.contentLength;
+        }
+    }
+
     @PreUpdate
     public void onUpdate() {
         this.updatedAt = LocalDateTime.now();
+        if (this.objectKey == null && this.ciphertextPath != null) {
+            this.objectKey = this.ciphertextPath;
+        }
+        if (this.originalSize == null && this.contentLength != null) {
+            this.originalSize = this.contentLength;
+        }
     }
 }
